@@ -1,7 +1,9 @@
 #ifndef ESSENSOR_CORE_BIQUAD_H
 #define ESSENSOR_CORE_BIQUAD_H
 
+#include <array>
 #include <cstddef>
+#include <utility>
 
 namespace essensor {
 
@@ -27,22 +29,37 @@ private:
     double z2_ = 0.0;
 };
 
-/* Cascade of biquad sections (a full SOS filter). */
+/* Cascade of N biquad sections (a full SOS filter): exactly N, no unused
+ * placeholder sections. */
+template <size_t N>
 class CascadedFilter {
 public:
-    CascadedFilter(const BiquadCoeffs* sections, size_t count);
-    double process(double x);
-    void reset();
+    explicit CascadedFilter(const std::array<BiquadCoeffs, N>& sections)
+        : CascadedFilter(sections, std::make_index_sequence<N>{}) {}
+
+    double process(double x) {
+        for (Biquad& section : sections_) x = section.process(x);
+        return x;
+    }
+
+    void reset() {
+        for (Biquad& section : sections_) section.reset();
+    }
 
 private:
-    static constexpr size_t kMaxSections = 8;
-    Biquad sections_[kMaxSections];
-    size_t count_;
+    template <size_t... I>
+    CascadedFilter(const std::array<BiquadCoeffs, N>& sections, std::index_sequence<I...>)
+        : sections_{Biquad(sections[I])...} {}
+
+    std::array<Biquad, N> sections_;
 };
 
+/* The order-4 Butterworth band-pass: 4 sections. */
+using BandFilter = CascadedFilter<4>;
+
 /* Pre-computed bandpass filters for channel A (fs = 500 Hz). */
-CascadedFilter make_resp_band_filter();   /* 0.12-0.6 Hz, ~7-36 breaths/min */
-CascadedFilter make_heart_band_filter();  /* 0.8-3.0 Hz, ~46-171 bpm */
+BandFilter make_resp_band_filter();   /* 0.12-0.6 Hz, ~7-36 breaths/min */
+BandFilter make_heart_band_filter();  /* 0.8-3.0 Hz, ~46-171 bpm */
 
 } // namespace essensor
 

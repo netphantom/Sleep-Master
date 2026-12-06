@@ -41,18 +41,23 @@ constexpr std::array<int, 30> kChannelBOffsets = {
     67, 68, 69, 70, 74, 75, 80, 81, 86, 89
 };
 
+// Channel of each of the 90 payload offsets, computed at compile time: a
+// lookup per byte instead of a search through the 30 offsets.
+constexpr std::array<bool, 90> kIsChannelB = [] {
+    std::array<bool, 90> table{};
+    for (int o : kChannelBOffsets) table[static_cast<size_t>(o)] = true;
+    return table;
+}();
+
 bool is_channel_b_offset(int offset) {
-    for (int o : kChannelBOffsets) {
-        if (o == offset) return true;
-    }
-    return false;
+    return kIsChannelB[static_cast<size_t>(offset)];
 }
 
 // Forward-backward filtering (approximates the zero-phase filtfilt used
 // in the Python prototype) over a buffered window. Does not replicate
 // scipy's mirror padding: transients at the window edges are a known,
 // accepted risk (see design doc / integration tests).
-std::vector<double> filtfilt_like(CascadedFilter filter, const std::vector<double>& x) {
+std::vector<double> filtfilt_like(BandFilter filter, const std::vector<double>& x) {
     std::vector<double> y(x.size());
     filter.reset();
     for (size_t i = 0; i < x.size(); ++i) y[i] = filter.process(x[i]);

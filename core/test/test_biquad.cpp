@@ -5,7 +5,7 @@
 
 #include "biquad.h"
 
-using essensor::CascadedFilter;
+using essensor::BandFilter;
 using essensor::make_heart_band_filter;
 using essensor::make_resp_band_filter;
 
@@ -16,7 +16,7 @@ constexpr double kFs = 500.0;
 // RMS of the second half of the output, to ignore the filter's initial
 // transient (steady-state, not filtfilt -- the real filtfilt is tested
 // in test_signal_processor_integration.cpp).
-double steady_state_rms_response(CascadedFilter filter, double freq_hz, double duration_s) {
+double steady_state_rms_response(BandFilter filter, double freq_hz, double duration_s) {
     const size_t n = static_cast<size_t>(duration_s * kFs);
     std::vector<double> y(n);
     for (size_t i = 0; i < n; ++i) {
