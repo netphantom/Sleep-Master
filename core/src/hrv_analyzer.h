@@ -7,8 +7,8 @@
 
 namespace essensor {
 
-/* HRV features of one window. The C mirror is EsHrvFeatures in
- * essensor_core.h: the fields must stay in the same order. */
+/* HRV features of one window. Generated, like its C mirror EsHrvFeatures,
+ * from ES_HRV_FIELDS in essensor_core.h. */
 struct HrvFeatures {
     int available = 0;
 #define ES_HRV_DECLARE_CPP_FIELD(name) double name = 0.0;

@@ -61,6 +61,7 @@ object EssensorCoreBridge {
     )
 
     fun coreConfig(): CoreConfig = nativeCoreConfig().let { c ->
+        require(c.size == 9) { "EsCoreConfig has ${c.size} values, CoreConfig expects 9" }
         CoreConfig(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8])
     }
 

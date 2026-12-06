@@ -101,7 +101,11 @@ Java_com_essensor_capture_EssensorCoreBridge_nativeComputeHrv(JNIEnv* env, jclas
 JNIEXPORT jobjectArray JNICALL
 Java_com_essensor_capture_EssensorCoreBridge_nativeHrvFieldNames(JNIEnv* env, jclass /*clazz*/) {
     const int count = es_hrv_field_count();
-    jobjectArray names = env->NewObjectArray(count, env->FindClass("java/lang/String"), nullptr);
+    jclass string_class = env->FindClass("java/lang/String");
+    if (!string_class) return nullptr;
+    jobjectArray names = env->NewObjectArray(count, string_class, nullptr);
+    env->DeleteLocalRef(string_class);
+    if (!names) return nullptr;
     for (int i = 0; i < count; ++i) {
         jstring name = env->NewStringUTF(es_hrv_field_name(i));
         env->SetObjectArrayElement(names, i, name);

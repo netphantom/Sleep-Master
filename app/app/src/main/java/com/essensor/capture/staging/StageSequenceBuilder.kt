@@ -33,7 +33,7 @@ private val BASE: Map<String, (SleepEpochFeature) -> Double?> = mapOf(
 )
 
 private val HRV: Map<String, (SleepEpochFeature) -> Double?> =
-    HrvValues.COLUMNS.withIndex().associate { (i, column) -> column to { epoch: SleepEpochFeature -> epoch.hrv?.asList()?.get(i) } }
+    HrvValues.COLUMNS.zip(HrvValues.GETTERS).associate { (column, get) -> column to { epoch: SleepEpochFeature -> epoch.hrv?.let(get) } }
 
 /** Every feature name this app can compute; the asset's order picks from these. */
 internal val FEATURE_READERS: Set<String> = BASE.keys + HRV.keys

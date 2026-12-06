@@ -22,7 +22,6 @@ constexpr size_t kWindowSamples = static_cast<size_t>(kWindowSeconds * kFsChanne
 // to the ones after it (spec, error handling).
 constexpr uint64_t kFrameGapResetMs = 5000;
 
-
 // Enough to cover the 270 s window at the top of each band (171 bpm -> 770
 // beats, 36 breaths/min -> 162 breaths); must match the buffers in the header.
 constexpr size_t kHrvMaxIntervals = 1024;

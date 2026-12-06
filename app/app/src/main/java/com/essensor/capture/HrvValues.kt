@@ -8,7 +8,11 @@ import androidx.room.ColumnInfo
  * returns ([HrvFeatures]) and the 20 hrv* columns of
  * [SleepEpochFeature] (embedded). The order here is checked against the
  * core by an instrumented test (HrvValuesNativeTest) and against itself by
- * HrvValuesTest: [COLUMNS], the constructor and [asList] move together.
+ * HrvValuesTest: [COLUMNS], the constructor and [GETTERS] move together.
+ *
+ * The values are null together or not at all (the aggregator writes all or
+ * none; the core never returns NaN with available = 1, which SQLite would
+ * store as a lone NULL and Room would read back here as 0.0).
  */
 data class HrvValues(
     @ColumnInfo(name = "hrvHrMean") val hrMean: Double,
@@ -32,7 +36,8 @@ data class HrvValues(
     @ColumnInfo(name = "hrvRespRateStdMs") val respRateStdMs: Double,
     @ColumnInfo(name = "hrvBeatCoverage") val beatCoverage: Double,
 ) {
-    fun asList(): List<Double> = listOf(hrMean, hrStd, sdnnMs, rmssdMs, pnn50, ibiP10Ms, ibiP90Ms, ibiRangeMs, wvVlfEnergy, wvVlfCv, wvLfEnergy, wvLfCv, wvHfEnergy, wvHfCv, wvLfhfLogMedian, wvLfhfLogStd, wvLfhfLogDrift, respRateMean, respRateStdMs, beatCoverage)
+    fun asList(): List<Double> = GETTERS.map { it(this) }
+
 
     companion object {
         /** Room column of each value, in order. */
@@ -57,6 +62,30 @@ data class HrvValues(
             "hrvRespRateMean",
             "hrvRespRateStdMs",
             "hrvBeatCoverage",
+        )
+
+        /** Readers of each value, in order. */
+        val GETTERS: List<(HrvValues) -> Double> = listOf(
+            HrvValues::hrMean,
+            HrvValues::hrStd,
+            HrvValues::sdnnMs,
+            HrvValues::rmssdMs,
+            HrvValues::pnn50,
+            HrvValues::ibiP10Ms,
+            HrvValues::ibiP90Ms,
+            HrvValues::ibiRangeMs,
+            HrvValues::wvVlfEnergy,
+            HrvValues::wvVlfCv,
+            HrvValues::wvLfEnergy,
+            HrvValues::wvLfCv,
+            HrvValues::wvHfEnergy,
+            HrvValues::wvHfCv,
+            HrvValues::wvLfhfLogMedian,
+            HrvValues::wvLfhfLogStd,
+            HrvValues::wvLfhfLogDrift,
+            HrvValues::respRateMean,
+            HrvValues::respRateStdMs,
+            HrvValues::beatCoverage,
         )
 
         val ZERO = fromList(List(COLUMNS.size) { 0.0 })
