@@ -1,6 +1,7 @@
 package com.essensor.capture
 
 import com.essensor.capture.sensor.driver.Advertisement
+import com.essensor.capture.sensor.driver.GattChar
 import com.essensor.capture.sensor.driver.GattProfile
 import com.essensor.capture.sensor.driver.GattWrite
 import com.essensor.capture.sensor.driver.Recognised
@@ -65,6 +66,9 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
 
     /** The GATT profile of the device being connected; set when a scan finds it. */
     private var profile: GattProfile? = null
+
+    /** Address and name of the last sensor found, kept for reconnect scans. */
+    private var lastFound: Pair<String, String?>? = null
     private var lastKeepAliveSentAt = -1L
     private var scanning = false
 
@@ -77,6 +81,7 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
             if (found != null) {
                 stopScan()
                 profile = found.driver.gatt
+                lastFound = result.device.address to found.descriptor.displayName
                 listener.onDeviceFound(found)
                 listener.onStatus("Found ${found.descriptor.displayName} (${result.device.address}), connecting...")
                 connect(result.device)
@@ -93,26 +98,45 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
     /** Connected, connecting, or scanning: a new connection request would duplicate it. */
     val isBusy: Boolean get() = scanning || gatt != null
 
-    fun startScan() {
+    /**
+     * Scans for a sensor. A [reconnect] scan looks only for the sensor found
+     * last, by address or by exact name: Android pauses unfiltered scans
+     * while the screen is off (8.1+), which would leave a night-time
+     * reconnect waiting for the user to wake the phone. A first scan stays
+     * as filtered as the drivers allow, so a new sensor can still be found.
+     */
+    fun startScan(reconnect: Boolean = false) {
         if (scanning) return
         // Null while Bluetooth is off: then nothing scans, and `scanning` must
         // not claim otherwise (isBusy would block every later request).
         val scanner = adapter.bluetoothLeScanner ?: return
         listener.onStatus("Scanning...")
         scanning = true
-        val matches = SensorDrivers.scanMatches()
-        if (matches == null) {
+        val filters = scanFilters(reconnect)
+        if (filters == null) {
             scanner.startScan(scanCallback)
         } else {
-            val filters = matches.map { m ->
-                ScanFilter.Builder().apply {
-                    m.serviceUuid?.let { setServiceUuid(ParcelUuid(it)) }
-                    m.manufacturerId?.let { setManufacturerData(it, ByteArray(0)) }
-                }.build()
-            }
             scanner.startScan(filters, ScanSettings.Builder().build(), scanCallback)
         }
         listener.onScanStarted()
+    }
+
+    /** Filters for the next scan, or null for an unfiltered one. Filters in the list are alternatives. */
+    private fun scanFilters(reconnect: Boolean): List<ScanFilter>? {
+        val known = lastFound
+        if (reconnect && known != null) {
+            val (address, name) = known
+            return listOfNotNull(
+                ScanFilter.Builder().setDeviceAddress(address).build(),
+                name?.let { ScanFilter.Builder().setDeviceName(it).build() },
+            )
+        }
+        return SensorDrivers.scanMatches()?.map { m ->
+            ScanFilter.Builder().apply {
+                m.serviceUuid?.let { setServiceUuid(ParcelUuid(it)) }
+                m.manufacturerId?.let { setManufacturerData(it, ByteArray(0)) }
+            }.build()
+        }
     }
 
     fun stopScan() {
@@ -323,12 +347,13 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
                 }
                 if (descriptor.uuid == CCCD_UUID) {
                     listener.onStatus("Notifications enabled, sending initial keep-alive")
-                    profile?.startCommands?.forEachIndexed { i, command ->
-                        if (!enqueueWrite(g, command, "start command ${i + 1}")) {
-                            dropConnection(g, "Start command ${i + 1}: characteristic not found", BluetoothGatt.GATT_FAILURE)
-                            return@post
-                        }
+                    val commands = profile?.startCommands.orEmpty()
+                    val missing = commands.indexOfFirst { g.getService(it.char.service)?.getCharacteristic(it.char.characteristic) == null }
+                    if (missing >= 0) {
+                        dropConnection(g, "Start command ${missing + 1}: characteristic not found", BluetoothGatt.GATT_FAILURE)
+                        return@post
                     }
+                    commands.forEachIndexed { i, command -> enqueueWrite(g, command, "start command ${i + 1}") }
                     sendKeepAlive(force = true)
                 }
                 opDone()
@@ -336,18 +361,28 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            mainHandler.post { opDone() }
+            // Only writes with a response report a real outcome; the
+            // keep-alive without one is not judged by its callback.
+            @Suppress("DEPRECATION")
+            val acknowledged = characteristic.writeType == BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            mainHandler.post {
+                if (acknowledged && status != BluetoothGatt.GATT_SUCCESS) {
+                    dropConnection(g, "Write to ${characteristic.uuid} failed", status)
+                    return@post
+                }
+                opDone()
+            }
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
             @Suppress("DEPRECATION")
             val data = characteristic.value ?: return
             val ts = System.currentTimeMillis()
-            val uuid = characteristic.uuid
+            val from = GattChar(characteristic.service.uuid, characteristic.uuid)
             mainHandler.post {
                 // Only the data characteristic feeds the decoder: another
                 // notifying characteristic would corrupt the frame stream.
-                if (uuid != profile?.data?.characteristic) return@post
+                if (from != profile?.data) return@post
                 listener.onFrame(ts, data)
                 sendKeepAlive()
             }

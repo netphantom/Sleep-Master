@@ -156,11 +156,11 @@ class SensorConnectionService : Service(), BleCaptureListener {
                     if (isMonitoring() && !client.isBusy) {
                         reconnectPolicy.retryConsumed()
                         notification.update("Bluetooth back on, reconnecting...")
-                        client.startScan()
+                        client.startScan(reconnect = true)
                     } else if (reconnectPolicy.shouldRetryNow()) {
                         reconnectPolicy.retryConsumed()
                         notification.update("Bluetooth back on, reconnecting...")
-                        client.startScan()
+                        client.startScan(reconnect = true)
                     }
                 }
             }
@@ -315,7 +315,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
                 reconnectPolicy.retryConsumed()
                 if (client.isBusy) return@launch
                 notification.update("Reconnecting...")
-                client.startScan()
+                client.startScan(reconnect = true)
             }
         }
     }
