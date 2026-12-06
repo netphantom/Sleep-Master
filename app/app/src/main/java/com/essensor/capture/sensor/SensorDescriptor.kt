@@ -10,6 +10,8 @@ enum class LinkState { IDLE, SEARCHING, FOUND, CONNECTED, STOPPED }
  * driver (see sensor/driver).
  */
 data class SensorDescriptor(
+    /** The [com.essensor.capture.sensor.driver.SensorDriver.id] that handles this sensor. */
+    val driverId: String,
     val displayName: String,
     val model: String,
     val address: String?,

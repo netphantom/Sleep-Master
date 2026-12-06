@@ -1,6 +1,8 @@
 package com.essensor.capture
 
+import com.essensor.capture.sensor.driver.Advertisement
 import com.essensor.capture.sensor.driver.GattProfile
+import com.essensor.capture.sensor.driver.GattWrite
 import com.essensor.capture.sensor.driver.Recognised
 import com.essensor.capture.sensor.driver.SensorDrivers
 
@@ -14,10 +16,13 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelUuid
 import java.util.UUID
 
 /** Client Characteristic Configuration descriptor: standard BLE, the same for every sensor. */
@@ -42,8 +47,9 @@ interface BleCaptureListener {
  * Connects to the first device a registered driver recognises and runs
  * its GATT profile: scan -> connect -> discoverServices -> read the
  * firmware version (if the profile has one) -> enable notifications on
- * the data characteristic -> keep-alive (if any), resent on data with the
- * driver's throttle. Nothing here is specific to a sensor. GATT
+ * the data characteristic -> start commands (if any) -> keep-alive (if
+ * any), resent on data with the driver's throttle. Nothing here is
+ * specific to a sensor. GATT
  * operations are explicitly queued: Android does not guarantee correct
  * results if more than one is started at a time without waiting for the
  * previous one's callback.
@@ -67,13 +73,12 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val name = result.device.name ?: return
-            val found = SensorDrivers.recognise(name, result.device.address)
+            val found = SensorDrivers.recognise(advertisement(result))
             if (found != null) {
                 stopScan()
                 profile = found.driver.gatt
                 listener.onDeviceFound(found)
-                listener.onStatus("Found $name (${result.device.address}), connecting...")
+                listener.onStatus("Found ${found.descriptor.displayName} (${result.device.address}), connecting...")
                 connect(result.device)
             }
         }
@@ -95,7 +100,18 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
         val scanner = adapter.bluetoothLeScanner ?: return
         listener.onStatus("Scanning...")
         scanning = true
-        scanner.startScan(scanCallback)
+        val matches = SensorDrivers.scanMatches()
+        if (matches == null) {
+            scanner.startScan(scanCallback)
+        } else {
+            val filters = matches.map { m ->
+                ScanFilter.Builder().apply {
+                    m.serviceUuid?.let { setServiceUuid(ParcelUuid(it)) }
+                    m.manufacturerId?.let { setManufacturerData(it, ByteArray(0)) }
+                }.build()
+            }
+            scanner.startScan(filters, ScanSettings.Builder().build(), scanCallback)
+        }
         listener.onScanStarted()
     }
 
@@ -185,17 +201,26 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
             return
         }
         val g = gatt ?: return
-        val char = g.getService(keepAlive.char.service)?.getCharacteristic(keepAlive.char.characteristic) ?: return
-        lastKeepAliveSentAt = now
+        if (enqueueWrite(g, keepAlive.write, "keep-alive")) lastKeepAliveSentAt = now
+    }
+
+    /** Queues [write]; false (nothing queued) if the device lacks the characteristic. */
+    private fun enqueueWrite(g: BluetoothGatt, write: GattWrite, label: String): Boolean {
+        val char = g.getService(write.char.service)?.getCharacteristic(write.char.characteristic) ?: return false
         enqueue {
-            char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            char.writeType = if (write.withResponse) {
+                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            } else {
+                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            }
             @Suppress("DEPRECATION")
-            char.value = keepAlive.value
+            char.value = write.value
             @Suppress("DEPRECATION")
             val ok = g.writeCharacteristic(char)
-            listener.onStatus("keep-alive written (queued=$ok)")
+            listener.onStatus("$label written (queued=$ok)")
             if (!ok) opDone()
         }
+        return true
     }
 
     /**
@@ -298,6 +323,12 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
                 }
                 if (descriptor.uuid == CCCD_UUID) {
                     listener.onStatus("Notifications enabled, sending initial keep-alive")
+                    profile?.startCommands?.forEachIndexed { i, command ->
+                        if (!enqueueWrite(g, command, "start command ${i + 1}")) {
+                            dropConnection(g, "Start command ${i + 1}: characteristic not found", BluetoothGatt.GATT_FAILURE)
+                            return@post
+                        }
+                    }
                     sendKeepAlive(force = true)
                 }
                 opDone()
@@ -312,10 +343,30 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
             @Suppress("DEPRECATION")
             val data = characteristic.value ?: return
             val ts = System.currentTimeMillis()
+            val uuid = characteristic.uuid
             mainHandler.post {
+                // Only the data characteristic feeds the decoder: another
+                // notifying characteristic would corrupt the frame stream.
+                if (uuid != profile?.data?.characteristic) return@post
                 listener.onFrame(ts, data)
                 sendKeepAlive()
             }
         }
     }
+}
+
+/** What the scan saw: name (from the device or the scan record), services, manufacturer data. */
+@SuppressLint("MissingPermission")
+private fun advertisement(result: ScanResult): Advertisement {
+    val record = result.scanRecord
+    val manufacturer = buildMap {
+        val data = record?.manufacturerSpecificData ?: return@buildMap
+        for (i in 0 until data.size()) put(data.keyAt(i), data.valueAt(i))
+    }
+    return Advertisement(
+        name = result.device.name ?: record?.deviceName,
+        address = result.device.address,
+        serviceUuids = record?.serviceUuids?.map { it.uuid }.orEmpty(),
+        manufacturerData = manufacturer,
+    )
 }

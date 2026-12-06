@@ -10,8 +10,15 @@ data class Recognised(val driver: SensorDriver, val descriptor: SensorDescriptor
 object SensorDrivers {
     val all: List<SensorDriver> = listOf(EsSensorDriver)
 
-    fun recognise(advertisedName: String, address: String): Recognised? =
-        all.firstNotNullOfOrNull { driver -> driver.recognise(advertisedName, address)?.let { Recognised(driver, it) } }
+    fun recognise(advert: Advertisement, drivers: List<SensorDriver> = all): Recognised? =
+        drivers.firstNotNullOfOrNull { driver -> driver.recognise(advert)?.let { Recognised(driver, it) } }
 
-    fun byId(id: String): SensorDriver? = all.firstOrNull { it.id == id }
+    fun byId(id: String, drivers: List<SensorDriver> = all): SensorDriver? = drivers.firstOrNull { it.id == id }
+
+    /**
+     * The scan filters that find every registered sensor, or null when one of
+     * them cannot be filtered: a filtered scan would miss it.
+     */
+    fun scanMatches(drivers: List<SensorDriver> = all): List<ScanMatch>? =
+        drivers.map { it.scanMatch ?: return null }
 }

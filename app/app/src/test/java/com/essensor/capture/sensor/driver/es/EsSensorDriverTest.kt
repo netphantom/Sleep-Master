@@ -3,6 +3,7 @@ package com.essensor.capture.sensor.driver.es
 import com.essensor.capture.sensor.driver.SignalFormat
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,17 +20,19 @@ class EsSensorDriverTest {
         assertEquals(uuid("0000fff6-0000-1000-8000-00805f9b34fb"), g.data.characteristic)
         assertEquals(uuid("0000180a-0000-1000-8000-00805f9b34fb"), g.firmware!!.service)
         assertEquals(uuid("00002a28-0000-1000-8000-00805f9b34fb"), g.firmware!!.characteristic)
+        assertTrue(g.startCommands.isEmpty())
         val k = g.keepAlive!!
-        assertEquals(uuid("0000fff0-0000-1000-8000-00805f9b34fb"), k.char.service)
-        assertEquals(uuid("0000fff3-0000-1000-8000-00805f9b34fb"), k.char.characteristic)
-        assertArrayEquals(byteArrayOf(0x3C), k.value)
+        assertEquals(uuid("0000fff0-0000-1000-8000-00805f9b34fb"), k.write.char.service)
+        assertEquals(uuid("0000fff3-0000-1000-8000-00805f9b34fb"), k.write.char.characteristic)
+        assertArrayEquals(byteArrayOf(0x3C), k.write.value)
+        assertFalse(k.write.withResponse)
         assertEquals(10_000L, k.minPeriodMs)
     }
 
     @Test
     fun `keep-alive value cannot be changed from outside`() {
-        EsSensorDriver.gatt.keepAlive!!.value[0] = 0
-        assertArrayEquals(byteArrayOf(0x3C), EsSensorDriver.gatt.keepAlive!!.value)
+        EsSensorDriver.gatt.keepAlive!!.write.value[0] = 0
+        assertArrayEquals(byteArrayOf(0x3C), EsSensorDriver.gatt.keepAlive!!.write.value)
     }
 
     @Test

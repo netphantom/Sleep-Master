@@ -1,12 +1,14 @@
 package com.essensor.capture.sensor
 
 import android.content.Context
+import com.essensor.capture.sensor.driver.Advertisement
 import com.essensor.capture.sensor.driver.SensorDrivers
 
 /** The last sensor seen and when its last data arrived, so the UI can show it with the service stopped. */
 object SensorPrefs {
     private const val FILE = "sensor"
     private const val NAME = "name"
+    private const val DRIVER = "driver"
     private const val MODEL = "model"
     private const val ADDRESS = "address"
     private const val FIRMWARE = "firmware"
@@ -15,6 +17,7 @@ object SensorPrefs {
     fun save(context: Context, sensor: SensorDescriptor, lastDataMs: Long?) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
             .putString(NAME, sensor.displayName)
+            .putString(DRIVER, sensor.driverId)
             .putString(MODEL, sensor.model)
             .putString(ADDRESS, sensor.address)
             .putString(FIRMWARE, sensor.firmware)
@@ -27,7 +30,11 @@ object SensorPrefs {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val name = prefs.getString(NAME, null) ?: return null
         val address = prefs.getString(ADDRESS, null) ?: ""
-        val sensor = SensorDrivers.recognise(name, address)?.descriptor?.copy(
+        // The saved driver first; by name for what was saved before drivers had ids.
+        val advert = Advertisement(name, address)
+        val savedDriver = prefs.getString(DRIVER, null)?.let { SensorDrivers.byId(it) }
+        val found = savedDriver?.recognise(advert) ?: SensorDrivers.recognise(advert)?.descriptor
+        val sensor = found?.copy(
             address = prefs.getString(ADDRESS, null),
             firmware = prefs.getString(FIRMWARE, null),
         ) ?: return null

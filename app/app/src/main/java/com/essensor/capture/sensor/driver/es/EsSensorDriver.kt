@@ -2,9 +2,11 @@ package com.essensor.capture.sensor.driver.es
 
 import com.essensor.capture.R
 import com.essensor.capture.sensor.SensorDescriptor
+import com.essensor.capture.sensor.driver.Advertisement
 import com.essensor.capture.sensor.driver.FrameDecoder
 import com.essensor.capture.sensor.driver.GattChar
 import com.essensor.capture.sensor.driver.GattProfile
+import com.essensor.capture.sensor.driver.GattWrite
 import com.essensor.capture.sensor.driver.KeepAlive
 import com.essensor.capture.sensor.driver.SensorDriver
 import com.essensor.capture.sensor.driver.SignalFormat
@@ -25,12 +27,16 @@ object EsSensorDriver : SensorDriver {
 
     override val id = "es-sensor"
 
-    override fun recognise(advertisedName: String, address: String): SensorDescriptor? =
-        if (advertisedName.startsWith(NAME_PREFIX)) {
+    // No scanMatch: the sensor is known only by its name prefix, which a
+    // scan filter cannot express (it matches whole names).
+
+    override fun recognise(advert: Advertisement): SensorDescriptor? =
+        if (advert.name?.startsWith(NAME_PREFIX) == true) {
             SensorDescriptor(
-                displayName = advertisedName,
+                driverId = id,
+                displayName = advert.name,
                 model = NAME_PREFIX,
-                address = address,
+                address = advert.address,
                 firmware = null,
                 placementRes = R.string.sensor_placement_es,
             )
@@ -41,7 +47,10 @@ object EsSensorDriver : SensorDriver {
     override val gatt = GattProfile(
         data = GattChar(uuid16("fff0"), uuid16("fff6")),
         firmware = GattChar(uuid16("180a"), uuid16("2a28")),
-        keepAlive = KeepAlive(GattChar(uuid16("fff0"), uuid16("fff3")), byteArrayOf(0x3C), minPeriodMs = 10_000L),
+        keepAlive = KeepAlive(
+            GattWrite(GattChar(uuid16("fff0"), uuid16("fff3")), byteArrayOf(0x3C), withResponse = false),
+            minPeriodMs = 10_000L,
+        ),
     )
 
     override fun newDecoder(): FrameDecoder = EsFrameDecoder()
