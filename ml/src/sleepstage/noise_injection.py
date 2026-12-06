@@ -16,13 +16,14 @@ from sleepstage import beat_detector_ffi
 # The production pipeline polls the core every 5s and flushes a feature
 # row every 30s (the app's SensorConnectionService), so the calibration
 # replays real captures at exactly that cadence.
-POLL_INTERVAL_MS = 5_000
-EPOCH_POLLS = 6
-# core/src/signal_processor.cpp's kRespMinLagS/kRespMaxLagS expressed as rates:
-# the PeriodicityEstimator only searches this lag range, so the device cannot
-# report a respiration rate outside it, however noisy the signal is.
-RESP_MIN_REPORTABLE_BPM = 60.0 / 8.33
-RESP_MAX_REPORTABLE_BPM = 60.0 / 1.67
+_CORE = beat_detector_ffi.CORE_CONFIG
+POLL_INTERVAL_MS = int(_CORE.recompute_interval_ms)
+EPOCH_POLLS = int(round(_CORE.epoch_seconds * 1000 / POLL_INTERVAL_MS))
+# The core's breath lag band expressed as rates: the PeriodicityEstimator only
+# searches this lag range, so the device cannot report a respiration rate
+# outside it, however noisy the signal is.
+RESP_MIN_REPORTABLE_BPM = 60.0 / _CORE.resp_max_lag_s
+RESP_MAX_REPORTABLE_BPM = 60.0 / _CORE.resp_min_lag_s
 
 
 @dataclass(frozen=True)

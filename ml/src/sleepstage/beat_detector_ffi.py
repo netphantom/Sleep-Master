@@ -13,64 +13,20 @@ from pathlib import Path
 PAYLOAD_BYTES = 90
 
 
-HRV_FIELDS = [
-    ("available", ctypes.c_int),
-    ("hr_mean", ctypes.c_double),
-    ("hr_std", ctypes.c_double),
-    ("sdnn_ms", ctypes.c_double),
-    ("rmssd_ms", ctypes.c_double),
-    ("pnn50", ctypes.c_double),
-    ("ibi_p10_ms", ctypes.c_double),
-    ("ibi_p90_ms", ctypes.c_double),
-    ("ibi_range_ms", ctypes.c_double),
-    ("wv_vlf_energy", ctypes.c_double),
-    ("wv_vlf_cv", ctypes.c_double),
-    ("wv_lf_energy", ctypes.c_double),
-    ("wv_lf_cv", ctypes.c_double),
-    ("wv_hf_energy", ctypes.c_double),
-    ("wv_hf_cv", ctypes.c_double),
-    ("wv_lfhf_log_median", ctypes.c_double),
-    ("wv_lfhf_log_std", ctypes.c_double),
-    ("wv_lfhf_log_drift", ctypes.c_double),
-    ("resp_rate_mean", ctypes.c_double),
-    ("resp_rate_std_ms", ctypes.c_double),
-    ("beat_coverage", ctypes.c_double),
-]
-
-# Column name for each struct field: one map, used both here and by
-# features.py, so the order cannot diverge between the two.
-HRV_COLUMN_FOR_FIELD = {
-    "available": "hrvAvailable",
-    "hr_mean": "hrvHrMean",
-    "hr_std": "hrvHrStd",
-    "sdnn_ms": "hrvSdnnMs",
-    "rmssd_ms": "hrvRmssdMs",
-    "pnn50": "hrvPnn50",
-    "ibi_p10_ms": "hrvIbiP10Ms",
-    "ibi_p90_ms": "hrvIbiP90Ms",
-    "ibi_range_ms": "hrvIbiRangeMs",
-    "wv_vlf_energy": "hrvWvVlfEnergy",
-    "wv_vlf_cv": "hrvWvVlfCv",
-    "wv_lf_energy": "hrvWvLfEnergy",
-    "wv_lf_cv": "hrvWvLfCv",
-    "wv_hf_energy": "hrvWvHfEnergy",
-    "wv_hf_cv": "hrvWvHfCv",
-    "wv_lfhf_log_median": "hrvWvLfhfLogMedian",
-    "wv_lfhf_log_std": "hrvWvLfhfLogStd",
-    "wv_lfhf_log_drift": "hrvWvLfhfLogDrift",
-    "resp_rate_mean": "hrvRespRateMean",
-    "resp_rate_std_ms": "hrvRespRateStdMs",
-    "beat_coverage": "hrvBeatCoverage",
-}
-
-# The window over which the device computes HRV: 9 epochs of 30s. It is the
-# denominator of the coverage, so training and production must pass the
-# same value.
-HRV_WINDOW_SECONDS = 270.0
 
 
-class _EsHrvFeatures(ctypes.Structure):
-    _fields_ = HRV_FIELDS
+class _EsCoreConfig(ctypes.Structure):
+    _fields_ = [
+        ("window_seconds", ctypes.c_double),
+        ("recompute_interval_ms", ctypes.c_double),
+        ("heart_min_lag_s", ctypes.c_double),
+        ("heart_max_lag_s", ctypes.c_double),
+        ("resp_min_lag_s", ctypes.c_double),
+        ("resp_max_lag_s", ctypes.c_double),
+        ("min_confidence_for_reliable", ctypes.c_double),
+        ("hrv_window_seconds", ctypes.c_double),
+        ("epoch_seconds", ctypes.c_double),
+    ]
 
 
 class _EsTrackedPeakParams(ctypes.Structure):
@@ -178,16 +134,12 @@ def _load_lib() -> ctypes.CDLL:
     lib.es_beat_detector_tracked_peaks.restype = ctypes.c_int
     lib.es_tracked_peak_defaults.argtypes = [ctypes.POINTER(_EsTrackedPeakParams)]
     lib.es_tracked_peak_defaults.restype = None
-    lib.es_hrv_analyze.argtypes = [
-        ctypes.POINTER(ctypes.c_double),
-        ctypes.POINTER(ctypes.c_double),
-        ctypes.c_int,
-        ctypes.POINTER(ctypes.c_double),
-        ctypes.c_int,
-        ctypes.c_double,
-        ctypes.POINTER(_EsHrvFeatures),
-    ]
-    lib.es_hrv_analyze.restype = None
+    lib.es_hrv_field_count.argtypes = []
+    lib.es_hrv_field_count.restype = ctypes.c_int
+    lib.es_hrv_field_name.argtypes = [ctypes.c_int]
+    lib.es_hrv_field_name.restype = ctypes.c_char_p
+    lib.es_core_config.argtypes = [ctypes.POINTER(_EsCoreConfig)]
+    lib.es_core_config.restype = None
     lib.es_mark_valid_intervals.argtypes = [
         ctypes.POINTER(ctypes.c_double),
         ctypes.c_int,
@@ -212,6 +164,51 @@ def _load_lib() -> ctypes.CDLL:
 
 
 _lib = _load_lib()
+
+
+def _column_for(field: str) -> str:
+    """Room column of a core HRV field: hr_mean -> hrvHrMean, pnn50 -> hrvPnn50."""
+    return "hrv" + "".join(part[:1].upper() + part[1:] for part in field.split("_"))
+
+
+# The HRV fields come from the core (ES_HRV_FIELDS): the struct below, the
+# column names and the feature list of dataset.py cannot drift from it.
+HRV_FIELD_NAMES = [_lib.es_hrv_field_name(i).decode() for i in range(_lib.es_hrv_field_count())]
+HRV_FIELDS = [("available", ctypes.c_int)] + [(name, ctypes.c_double) for name in HRV_FIELD_NAMES]
+
+# Column name for each struct field: one map, used both here and by
+# features.py, so the order cannot diverge between the two.
+HRV_COLUMN_FOR_FIELD = {name: _column_for(name) for name, _ in HRV_FIELDS}
+
+
+def _core_config() -> "_EsCoreConfig":
+    out = _EsCoreConfig()
+    _lib.es_core_config(ctypes.byref(out))
+    return out
+
+
+CORE_CONFIG = _core_config()
+
+# The window over which the device computes HRV: 9 epochs of 30s. It is the
+# denominator of the coverage, so training and production must pass the
+# same value.
+HRV_WINDOW_SECONDS = CORE_CONFIG.hrv_window_seconds
+
+
+class _EsHrvFeatures(ctypes.Structure):
+    _fields_ = HRV_FIELDS
+
+
+_lib.es_hrv_analyze.argtypes = [
+    ctypes.POINTER(ctypes.c_double),
+    ctypes.POINTER(ctypes.c_double),
+    ctypes.c_int,
+    ctypes.POINTER(ctypes.c_double),
+    ctypes.c_int,
+    ctypes.c_double,
+    ctypes.POINTER(_EsHrvFeatures),
+]
+_lib.es_hrv_analyze.restype = None
 
 # The values analyze_hrv cleans with, read from the core so that a measurement
 # made here is a measurement of the production setting.

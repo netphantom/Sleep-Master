@@ -39,24 +39,25 @@ from sleepstage.noise_injection import NoiseProfile, apply_noise
 
 HEART_BAND_HZ = (0.8, 3.0)
 RESP_BAND_HZ = (0.12, 0.6)
-# core's kHeartMinLagS/kHeartMaxLagS band (0.35-1.3s, i.e. ~46-171 bpm).
+_CORE = beat_detector_ffi.CORE_CONFIG
+# ~46-171 bpm. NOT the core's band (heart_min/max_lag_s, 0.35-1.3 s): these
+# are 0.3509-1.3043 s. Aligning them changes the training features, so it
+# waits for the signal-chain work and a retrain (S06 in the audit).
 HEART_MIN_INTERVAL_S = 60.0 / 171.0
 HEART_MAX_INTERVAL_S = 60.0 / 46.0
-# core/src/signal_processor.cpp's kRespMinLagS/kRespMaxLagS (~7-36 breaths/min),
-# reused verbatim so the breath-interval variability here is the same quantity
-# the device reports, in the same milliseconds.
-RESP_MIN_INTERVAL_S = 1.67
-RESP_MAX_INTERVAL_S = 8.33
-# core/src/signal_processor.cpp: kWindowSeconds, kRecomputeIntervalMs and
-# kMinConfidenceForReliable.
-SUB_WINDOW_SECONDS = 12.0
-POLL_INTERVAL_SECONDS = 5.0
-MIN_CONFIDENCE_FOR_RELIABLE = 0.15
-# core/src/signal_processor.cpp's kHrvWindowSeconds: 9 epochs of 30s. A
-# trailing window of 9 epochs is, by construction, centred on the epoch 4
-# positions earlier, which is what shift_to_centred_window() exploits.
-HRV_WINDOW_SECONDS = 270.0
-HRV_WINDOW_CENTRE_OFFSET_EPOCHS = 4
+# The core's breath band (~7-36 breaths/min), so the breath-interval
+# variability here is the same quantity the device reports.
+RESP_MIN_INTERVAL_S = _CORE.resp_min_lag_s
+RESP_MAX_INTERVAL_S = _CORE.resp_max_lag_s
+# The core's analysis window, recompute cadence and reliability threshold.
+SUB_WINDOW_SECONDS = _CORE.window_seconds
+POLL_INTERVAL_SECONDS = _CORE.recompute_interval_ms / 1000.0
+MIN_CONFIDENCE_FOR_RELIABLE = _CORE.min_confidence_for_reliable
+# The core's HRV window: 9 epochs of 30s. A trailing window of 9 epochs is,
+# by construction, centred on the epoch 4 positions earlier, which is what
+# shift_to_centred_window() exploits.
+HRV_WINDOW_SECONDS = _CORE.hrv_window_seconds
+HRV_WINDOW_CENTRE_OFFSET_EPOCHS = int(round(HRV_WINDOW_SECONDS / _CORE.epoch_seconds) - 1) // 2
 # Channel-label candidates, matched as case-insensitive substrings in order.
 # Real mesa-commercial-use EDFs label them "EKG", "Thor" and "Abdo" (verified
 # on mesa-sleep-0001.edf, 27 channels); the longer "THOR RES"/"ABDO RES"
