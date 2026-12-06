@@ -13,18 +13,34 @@ class RawFrameParserEquivalenceTest {
         return byteArrayOf(0xAA.toByte(), 0x64) + body + byteArrayOf((sum shr 8).toByte(), sum.toByte(), footer.toByte())
     }
 
+    private fun stream(rnd: Random): ByteArray {
+        var stream = ByteArray(0)
+        repeat(30) {
+            stream += when (rnd.nextInt(4)) {
+                0 -> ByteArray(rnd.nextInt(1, 8)) { rnd.nextInt(256).toByte() } // junk
+                1 -> frame(rnd, corrupt = true)
+                else -> frame(rnd, corrupt = false)
+            }
+        }
+        return stream
+    }
+
+    private fun List<ParsedFrame>.comparable() = map { Triple(it.counter, it.payload.toList(), it.checksumOk) }
+
+    /** One feed() with many frames at once: the buffer has to grow past its starting size. */
+    @Test
+    fun sameFramesWhenTheWholeStreamComesInOneChunk() {
+        repeat(50) { seed ->
+            val stream = stream(Random(seed))
+            assertEquals("seed $seed", ReferenceParser().feed(stream).comparable(), RawFrameParser().feed(stream).comparable())
+        }
+    }
+
     @Test
     fun sameFramesOnRandomStreams() {
         repeat(200) { seed ->
             val rnd = Random(seed)
-            var stream = ByteArray(0)
-            repeat(30) {
-                stream += when (rnd.nextInt(4)) {
-                    0 -> ByteArray(rnd.nextInt(1, 8)) { rnd.nextInt(256).toByte() } // junk
-                    1 -> frame(rnd, corrupt = true)
-                    else -> frame(rnd, corrupt = false)
-                }
-            }
+            val stream = stream(rnd)
             val reference = ReferenceParser()
             val parser = RawFrameParser()
             var i = 0
@@ -33,8 +49,7 @@ class RawFrameParserEquivalenceTest {
                 val chunk = stream.copyOfRange(i, i + n)
                 val expected = reference.feed(chunk)
                 val actual = parser.feed(chunk)
-                assertEquals("seed $seed", expected.map { Triple(it.counter, it.payload.toList(), it.checksumOk) },
-                    actual.map { Triple(it.counter, it.payload.toList(), it.checksumOk) })
+                assertEquals("seed $seed", expected.comparable(), actual.comparable())
                 i += n
             }
         }

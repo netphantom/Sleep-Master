@@ -33,8 +33,8 @@ fun SettingsThresholdsScreen() {
             explanation = R.string.settings_hr_threshold_explanation,
             minLabel = R.string.settings_hr_min_label,
             maxLabel = R.string.settings_hr_max_label,
-            initialMin = SettingsPrefs.getHrMin(context),
-            initialMax = SettingsPrefs.getHrMax(context),
+            initialMin = remember { SettingsPrefs.getHrMin(context) },
+            initialMax = remember { SettingsPrefs.getHrMax(context) },
             onValidRange = { min, max -> SettingsPrefs.setHrRange(context, min, max) },
         )
         Spacer(Modifier.height(16.dp))
@@ -42,8 +42,8 @@ fun SettingsThresholdsScreen() {
             explanation = R.string.settings_rr_threshold_explanation,
             minLabel = R.string.settings_rr_min_label,
             maxLabel = R.string.settings_rr_max_label,
-            initialMin = SettingsPrefs.getRrMin(context),
-            initialMax = SettingsPrefs.getRrMax(context),
+            initialMin = remember { SettingsPrefs.getRrMin(context) },
+            initialMax = remember { SettingsPrefs.getRrMax(context) },
             onValidRange = { min, max -> SettingsPrefs.setRrRange(context, min, max) },
         )
     }

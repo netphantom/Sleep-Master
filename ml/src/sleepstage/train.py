@@ -460,7 +460,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"confusion matrix (rows = true {[m.name for m in SleepClass]}):\n{report.confusion_matrix}")
     print(f"model {model_version}, step/sequence parity on {golden_subject}: max |diff| {parity_error:.2e}")
     if parity_error > STEP_PARITY_TOLERANCE:
-        from sleepstage.export import MODEL_FILE
+        from sleepstage.export import MODEL_FILE  # imported late, like in _export: it loads TensorFlow
 
         print(
             f"the exported step model differs from the trained one by {parity_error:.2e} "
@@ -473,6 +473,7 @@ def main(argv: list[str] | None = None) -> int:
             (args.output_dir / name).unlink(missing_ok=True)
         return 1
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

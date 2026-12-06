@@ -25,7 +25,7 @@ abstract class SleepDatabase : RoomDatabase(), SleepDaos {
                     context.applicationContext,
                     SleepDatabase::class.java,
                     databaseFile(context.applicationContext).absolutePath,
-                ).addMigrations(*ALL_MIGRATIONS)
+                ).addMigrations(*ALL_MIGRATIONS.toTypedArray())
                     // Only v1 (no 1->2 migration was ever written) may be wiped: a
                     // migration missing for a later version must fail loudly, not
                     // silently delete every night recorded so far.

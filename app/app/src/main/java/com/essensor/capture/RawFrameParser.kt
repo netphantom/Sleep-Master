@@ -19,7 +19,7 @@ data class ParsedFrame(val counter: Int, val payload: ByteArray, val checksumOk:
  */
 class RawFrameParser {
     // Bytes not consumed yet: buf[start until end]. Compacted when a chunk
-    // arrives, so it never grows past one frame plus one chunk.
+    // arrives, and doubled when the chunk still does not fit; it never shrinks.
     private var buf = ByteArray(2 * FRAME_LEN)
     private var start = 0
     private var end = 0

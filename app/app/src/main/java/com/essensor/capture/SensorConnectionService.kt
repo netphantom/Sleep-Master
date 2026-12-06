@@ -79,8 +79,8 @@ class SensorConnectionService : Service(), BleCaptureListener {
     private lateinit var store: SleepStore
     private var coreHandle: Long = 0L
     private lateinit var stageScheduler: StageScheduler
-    private lateinit var notification: ConnectionNotification
-    private lateinit var linkTracker: LinkTracker
+    private val notification by lazy { ConnectionNotification(this) { currentReading(System.currentTimeMillis()) } }
+    private val linkTracker by lazy { LinkTracker(this, LINK_SAVE_INTERVAL_MS) }
     private var lastReading: CoreReading = CoreReading.EMPTY
     private var lastFrameAtMs: Long = 0L
     private lateinit var readingRecorder: ReadingRecorder
@@ -167,8 +167,6 @@ class SensorConnectionService : Service(), BleCaptureListener {
         val serviceStartMs = System.currentTimeMillis()
         (application as SleepMasterApp).runningService = this
         client = BleGattClient(applicationContext, this)
-        notification = ConnectionNotification(this) { currentReading(System.currentTimeMillis()) }
-        linkTracker = LinkTracker(this, LINK_SAVE_INTERVAL_MS)
         store = SleepStore.get(applicationContext)
         coreHandle = EssensorCoreBridge.create()
         // Null when the model's assets cannot be loaded: recording goes on

@@ -74,4 +74,4 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
 }
 
 /** Every migration, in order, for the database builder. */
-val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+val ALL_MIGRATIONS: List<Migration> = listOf(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
