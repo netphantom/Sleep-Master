@@ -1,15 +1,13 @@
 package com.essensor.capture
 
 import com.essensor.capture.sensor.LinkState
+import com.essensor.capture.sensor.LinkTracker
 import com.essensor.capture.sensor.SensorLink
-import com.essensor.capture.sensor.SensorPrefs
 import com.essensor.capture.sensor.descriptorForAdvertisedName
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
 import android.content.BroadcastReceiver
@@ -17,10 +15,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Binder
-import android.os.Build
 import android.os.IBinder
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import com.essensor.capture.staging.LiteRtStageClassifier
 import com.essensor.capture.staging.StageEngine
 import com.essensor.capture.staging.loadStageModelSpec
@@ -48,8 +44,6 @@ import kotlinx.coroutines.launch
 class SensorConnectionService : Service(), BleCaptureListener {
 
     companion object {
-        private const val CHANNEL_ID = "sensor_connection"
-        private const val NOTIFICATION_ID = 1
         private const val PERSIST_INTERVAL_MS = 60_000L
         private const val EPOCH_POLL_INTERVAL_MS = 5_000L
         private const val EPOCH_FLUSH_INTERVAL_MS = 30_000L
@@ -85,7 +79,8 @@ class SensorConnectionService : Service(), BleCaptureListener {
     private lateinit var store: SleepStore
     private var coreHandle: Long = 0L
     private lateinit var stageScheduler: StageScheduler
-    private var statusText: String = "Idle"
+    private lateinit var notification: ConnectionNotification
+    private lateinit var linkTracker: LinkTracker
     private var lastReading: CoreReading = CoreReading.EMPTY
     private var lastFrameAtMs: Long = 0L
     private lateinit var readingRecorder: ReadingRecorder
@@ -93,7 +88,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
 
     private fun checkLiveness() {
         if (silenceWatchdog.isSilent(System.currentTimeMillis())) {
-            updateStatus("Sensor silent, disconnected")
+            notification.update("Sensor silent, disconnected")
             // Outside the monitoring job this tick belongs to, which the stop cancels.
             scope.launch { stopConnection() }
         }
@@ -130,24 +125,8 @@ class SensorConnectionService : Service(), BleCaptureListener {
      */
     val reading: StateFlow<CoreReading> = _reading.asStateFlow()
 
-    private val _link = MutableStateFlow(SensorLink.NONE)
-
     /** The sensor and the state of the link, for the UI (Notte, Impostazioni, onboarding). */
-    val link: StateFlow<SensorLink> = _link.asStateFlow()
-    private var lastLinkSaveMs = 0L
-
-    private fun setLinkState(state: LinkState) {
-        _link.value = _link.value.copy(state = state)
-    }
-
-    /** Saves the sensor with its last data time, at most every [LINK_SAVE_INTERVAL_MS] unless [force]. */
-    private fun saveLink(nowMs: Long, force: Boolean = false) {
-        val current = _link.value
-        val sensor = current.sensor ?: return
-        if (!force && nowMs - lastLinkSaveMs < LINK_SAVE_INTERVAL_MS) return
-        lastLinkSaveMs = nowMs
-        SensorPrefs.save(this, sensor, current.lastDataMs)
-    }
+    val link: StateFlow<SensorLink> get() = linkTracker.link
 
     inner class LocalBinder : Binder() {
         fun getService(): SensorConnectionService = this@SensorConnectionService
@@ -162,8 +141,8 @@ class SensorConnectionService : Service(), BleCaptureListener {
                 BluetoothAdapter.STATE_OFF, BluetoothAdapter.STATE_TURNING_OFF -> {
                     reconnectPolicy.onBluetoothOff()
                     client.onBluetoothOff()
-                    setLinkState(LinkState.STOPPED)
-                    updateStatus("Bluetooth is off")
+                    linkTracker.setState(LinkState.STOPPED)
+                    notification.update("Bluetooth is off")
                 }
                 BluetoothAdapter.STATE_ON -> {
                     reconnectPolicy.onBluetoothOn()
@@ -171,11 +150,11 @@ class SensorConnectionService : Service(), BleCaptureListener {
                     // running: scan, whether or not a drop was seen first.
                     if (isMonitoring() && !client.isBusy) {
                         reconnectPolicy.retryConsumed()
-                        updateStatus("Bluetooth back on, reconnecting...")
+                        notification.update("Bluetooth back on, reconnecting...")
                         client.startScan()
                     } else if (reconnectPolicy.shouldRetryNow()) {
                         reconnectPolicy.retryConsumed()
-                        updateStatus("Bluetooth back on, reconnecting...")
+                        notification.update("Bluetooth back on, reconnecting...")
                         client.startScan()
                     }
                 }
@@ -188,7 +167,8 @@ class SensorConnectionService : Service(), BleCaptureListener {
         val serviceStartMs = System.currentTimeMillis()
         (application as SleepMasterApp).runningService = this
         client = BleGattClient(applicationContext, this)
-        SensorPrefs.lastKnown(applicationContext)?.let { _link.value = it }
+        notification = ConnectionNotification(this) { currentReading(System.currentTimeMillis()) }
+        linkTracker = LinkTracker(this, LINK_SAVE_INTERVAL_MS)
         store = SleepStore.get(applicationContext)
         coreHandle = EssensorCoreBridge.create()
         // Null when the model's assets cannot be loaded: recording goes on
@@ -215,7 +195,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
             sessionKeeper.recoverOrphans(serviceStartMs)
             stageScheduler.backfill()
         }
-        createNotificationChannel()
+        notification.createChannel()
         registerReceiver(bluetoothStateReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
         ensureReadings()
         // A sensor gone quiet without a disconnect: the UI's reading empties.
@@ -223,7 +203,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(NOTIFICATION_ID, buildNotification())
+        startForeground(ConnectionNotification.ID, notification.build())
         startConnection()
         return START_STICKY
     }
@@ -257,7 +237,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
         }
         reconnectPolicy.onExplicitConnectRequested()
         if (client.isBusy) return
-        updateStatus("Scanning...")
+        notification.update("Scanning...")
         client.startScan()
     }
 
@@ -280,7 +260,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
     fun stopConnection() {
         reconnectPolicy.onExplicitDisconnectRequested()
         client.disconnect()
-        updateStatus("Disconnected")
+        notification.update("Disconnected")
         // Preserve whatever's accumulated in the current (possibly
         // partial) epoch instead of silently dropping it -- onDestroy()
         // (triggered asynchronously by stopSelf() below) only cancels
@@ -288,7 +268,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
         monitoringJob?.cancel()
         monitoringJob = null
         _monitoring.value = false
-        setLinkState(LinkState.STOPPED)
+        linkTracker.setState(LinkState.STOPPED)
         // In the final scope: onDestroy's cancel cannot drop it, and it is
         // written before the session close and the last recompute below.
         epochRecorder.flush(finalScope)
@@ -320,7 +300,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
     private fun currentReading(nowMs: Long): CoreReading =
         ReadingFreshness.freshOrEmpty(lastReading, lastFrameAtMs, nowMs, READING_STALE_MS)
 
-    fun currentStatus(): String = statusText
+    fun currentStatus(): String = notification.status
 
     private fun isMonitoring(): Boolean = monitoringJob?.isActive == true
 
@@ -331,7 +311,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
             if (reconnectPolicy.shouldRetryNow()) {
                 reconnectPolicy.retryConsumed()
                 if (client.isBusy) return@launch
-                updateStatus("Reconnecting...")
+                notification.update("Reconnecting...")
                 client.startScan()
             }
         }
@@ -340,26 +320,19 @@ class SensorConnectionService : Service(), BleCaptureListener {
     // --- BleCaptureListener ---
 
     override fun onStatus(text: String) {
-        updateStatus(text)
+        notification.update(text)
     }
 
     override fun onScanStarted() {
-        setLinkState(LinkState.SEARCHING)
+        linkTracker.setState(LinkState.SEARCHING)
     }
 
     override fun onDeviceFound(name: String, address: String) {
-        val found = descriptorForAdvertisedName(name, address) ?: return
-        val previous = _link.value.sensor
-        // Same device: keep the firmware already read.
-        val sensor = if (previous?.address == address) found.copy(firmware = previous.firmware) else found
-        _link.value = SensorLink(LinkState.FOUND, sensor, _link.value.lastDataMs)
-        saveLink(System.currentTimeMillis(), force = true)
+        descriptorForAdvertisedName(name, address)?.let { linkTracker.found(it, System.currentTimeMillis()) }
     }
 
     override fun onFirmware(version: String) {
-        val sensor = _link.value.sensor ?: return
-        _link.value = _link.value.copy(sensor = sensor.copy(firmware = version))
-        saveLink(System.currentTimeMillis(), force = true)
+        linkTracker.firmware(version, System.currentTimeMillis())
     }
 
     override fun onFrame(timestampMs: Long, data: ByteArray) {
@@ -373,17 +346,12 @@ class SensorConnectionService : Service(), BleCaptureListener {
             lastFrameAtMs = timestampMs
             silenceWatchdog.onFrameReceived(timestampMs)
             // At most one StateFlow update a second: frames come many times a second.
-            val previous = _link.value
-            if (previous.state != LinkState.CONNECTED || timestampMs - (previous.lastDataMs ?: 0L) >= 1_000L) {
-                _link.value = previous.copy(state = LinkState.CONNECTED, lastDataMs = timestampMs)
-                _reading.value = lastReading
-                saveLink(timestampMs)
-            }
+            if (linkTracker.data(timestampMs)) _reading.value = lastReading
         }
     }
 
     override fun onDisconnected(status: Int) {
-        updateStatus("Disconnected (status=$status)")
+        notification.update("Disconnected (status=$status)")
         // Without this, lastReading keeps the final pre-disconnect
         // CoreReading (including heartRateReliable=true) frozen for as
         // long as the sensor stays offline: the reading and epoch ticks
@@ -392,45 +360,8 @@ class SensorConnectionService : Service(), BleCaptureListener {
         // before the drop.
         lastReading = CoreReading.EMPTY
         _reading.value = CoreReading.EMPTY
-        setLinkState(LinkState.STOPPED)
-        saveLink(System.currentTimeMillis(), force = true)
+        linkTracker.dropped(System.currentTimeMillis())
         reconnectPolicy.onUnexpectedDisconnect()
         scheduleRetryCheck()
-    }
-
-    // --- Notification ---
-
-    private fun updateStatus(text: String) {
-        statusText = text
-        val nm = getSystemService(NotificationManager::class.java)
-        nm?.notify(NOTIFICATION_ID, buildNotification())
-    }
-
-    private fun buildNotification(): android.app.Notification {
-        val reading = currentReading(System.currentTimeMillis())
-        val hrText = if (reading.heartRateReliable) {
-            getString(R.string.notification_hr_suffix, reading.heartRateBpm.toInt())
-        } else {
-            ""
-        }
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(R.string.notification_title))
-            .setContentText(statusText + hrText)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.notification_channel_name),
-                NotificationManager.IMPORTANCE_LOW,
-            )
-            val nm = getSystemService(NotificationManager::class.java)
-            nm?.createNotificationChannel(channel)
-        }
     }
 }
