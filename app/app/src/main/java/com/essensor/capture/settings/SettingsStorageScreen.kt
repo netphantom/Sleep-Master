@@ -31,7 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.essensor.capture.R
-import com.essensor.capture.SleepDatabase
+import com.essensor.capture.StorageMover
 import kotlinx.coroutines.launch
 
 @Composable
@@ -84,7 +84,7 @@ fun SettingsStorageScreen() {
                         pendingSelection = null
                         migrating = true
                         scope.launch {
-                            val ok = SleepDatabase.migrateTo(context, target)
+                            val ok = StorageMover.moveTo(context, target)
                             migrating = false
                             if (ok) {
                                 current = target

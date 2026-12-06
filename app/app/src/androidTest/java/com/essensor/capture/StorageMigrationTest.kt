@@ -56,7 +56,7 @@ class StorageMigrationTest {
         internalFile.parentFile?.mkdirs()
         internalFile.writeText("fake-db-contents")
 
-        val migrated = runBlocking { SleepDatabase.migrateTo(context, StorageLocation.EXTERNAL) }
+        val migrated = runBlocking { StorageMover.moveTo(context, StorageLocation.EXTERNAL) }
 
         assertTrue(migrated)
         assertEquals(StorageLocation.EXTERNAL, StoragePrefs.getStorageLocation(context))
@@ -81,7 +81,7 @@ class StorageMigrationTest {
         // branch can't be reached from here honestly.
         assertEquals(StorageLocation.INTERNAL, StoragePrefs.getStorageLocation(context))
 
-        val migrated = SleepDatabase.migrateTo(context, StorageLocation.INTERNAL)
+        val migrated = StorageMover.moveTo(context, StorageLocation.INTERNAL)
 
         assertTrue(migrated)
         assertEquals(StorageLocation.INTERNAL, StoragePrefs.getStorageLocation(context))

@@ -1,0 +1,66 @@
+package com.essensor.capture
+
+import android.content.Intent
+import com.essensor.capture.settings.StorageLocation
+import com.essensor.capture.settings.StoragePrefs
+import com.essensor.capture.settings.isExternalStorageAvailable
+import com.essensor.capture.settings.resolveDatabaseDir
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.content.Context
+import java.io.File
+
+/** Moves the database between internal storage and the SD card (Settings). */
+object StorageMover {
+    /**
+     * Copies the DB file (+ -wal/-shm siblings) to [newLocation], deletes
+     * the old copy, and persists the new preference. Never called during
+     * onboarding (no DB exists yet there) -- only from Settings, where
+     * data may already exist. Stops the sensor service and waits, through
+     * [SleepStore], for every operation and the service's final work
+     * before the file is closed and copied; the caller then restarts the
+     * process, which opens the database in its new place. Returns false
+     * (no changes made) if [newLocation] is
+     * EXTERNAL but no removable volume is actually available, or if the
+     * file copy fails.
+     */
+    suspend fun moveTo(context: Context, newLocation: StorageLocation): Boolean = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        val externalDirs = app.getExternalFilesDirs(null).toList()
+        if (newLocation == StorageLocation.EXTERNAL && !isExternalStorageAvailable(externalDirs)) {
+            return@withContext false
+        }
+        val oldFile = databaseFile(app)
+        val newDir = resolveDatabaseDir(newLocation, app.filesDir, externalDirs)
+        val newFile = File(newDir, DB_FILE_NAME)
+        if (oldFile.absolutePath == newFile.absolutePath) {
+            StoragePrefs.setStorageLocation(app, newLocation)
+            return@withContext true
+        }
+        // The service stops for real even while a screen keeps it bound:
+        // its session is closed and staged as final work, which the
+        // store waits for before it closes the database.
+        withContext(Dispatchers.Main) { (app as SleepMasterApp).runningService?.shutdownForStorageMove() }
+        app.stopService(Intent(app, SensorConnectionService::class.java))
+        closeAfter({ (app as SleepMasterApp).finalWorkIdle() }, SleepStore.get(app))
+        return@withContext try {
+            listOf("", "-wal", "-shm").forEach { suffix ->
+                val src = File(oldFile.parentFile, oldFile.name + suffix)
+                if (src.exists()) {
+                    src.copyTo(File(newFile.parentFile, newFile.name + suffix), overwrite = true)
+                }
+            }
+            listOf("", "-wal", "-shm").forEach { suffix ->
+                File(oldFile.parentFile, oldFile.name + suffix).delete()
+            }
+            StoragePrefs.setStorageLocation(app, newLocation)
+            true
+        } catch (e: Exception) {
+            // Any failure (I/O, a volume gone): the file stays where it was.
+            SleepStore.get(app).reopenAfterFailedMove()
+            if (e is CancellationException) throw e
+            false
+        }
+    }
+}
