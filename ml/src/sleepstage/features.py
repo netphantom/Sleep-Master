@@ -25,7 +25,7 @@ the matching 0.12-0.6 Hz band.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -200,6 +200,88 @@ def _mean_or_zero(values: list[float]) -> float:
     return float(np.mean(values)) if values else 0.0
 
 
+def _read_channels(edf_path: Path) -> tuple[np.ndarray, float, np.ndarray, float]:
+    """The ECG and respiratory-effort signals with their sample rates."""
+    reader = pyedflib.EdfReader(str(edf_path))
+    try:
+        ecg_idx = _find_channel(reader, ECG_CHANNELS)
+        resp_idx = _find_channel(reader, RESP_EFFORT_CHANNELS)
+        return (
+            reader.readSignal(ecg_idx),
+            reader.getSampleFrequency(ecg_idx),
+            reader.readSignal(resp_idx),
+            reader.getSampleFrequency(resp_idx),
+        )
+    finally:
+        reader.close()
+
+
+@dataclass
+class _EpochPolls:
+    """The 5 s polls of one epoch, aggregated the way SleepEpochFeatureAggregator does on the phone."""
+
+    heart_bpms: list[float] = field(default_factory=list)
+    heart_variabilities: list[float] = field(default_factory=list)
+    resp_bpms: list[float] = field(default_factory=list)
+    resp_variabilities: list[float] = field(default_factory=list)
+    movements: list[float] = field(default_factory=list)
+    heart_reliable_polls: int = 0
+    resp_reliable_polls: int = 0
+    polls: int = 0
+
+    def add(self, heart_reliable: bool, heart_bpm: float, heart_variability: float,
+            resp_reliable: bool, resp_bpm: float, resp_variability: float, movement: float) -> None:
+        if heart_reliable:
+            self.heart_reliable_polls += 1
+            self.heart_bpms.append(heart_bpm)
+            if heart_variability > 0.0:
+                self.heart_variabilities.append(heart_variability)
+        if resp_reliable:
+            self.resp_reliable_polls += 1
+            self.resp_bpms.append(resp_bpm)
+            if resp_variability > 0.0:
+                self.resp_variabilities.append(resp_variability)
+        self.movements.append(movement)
+
+    def row(self, epoch_index: int, hrv: dict[str, float]) -> dict[str, float]:
+        return {
+            "epoch_index": epoch_index,
+            "heartRateBpmMean": _mean_or_zero(self.heart_bpms),
+            "heartRateVariabilityMsMean": _mean_or_zero(self.heart_variabilities),
+            "heartRateReliableFraction": self.heart_reliable_polls / self.polls,
+            "respRateBpmMean": _mean_or_zero(self.resp_bpms),
+            "respRateVariabilityMsMean": _mean_or_zero(self.resp_variabilities),
+            "respRateReliableFraction": self.resp_reliable_polls / self.polls,
+            "movementIntensityPeak": max(self.movements) if self.movements else 0.0,
+            "subSampleCount": self.polls,
+            **hrv,
+        }
+
+
+def _append_breath_peaks(breath_peak_times: list[float], resp_window: np.ndarray, resp_fs: float,
+                         start_s: float, resp_bpm: float) -> None:
+    for peak_s in beat_detector_ffi.peaks(
+        resp_window.tolist(), resp_fs, RESP_MIN_INTERVAL_S, RESP_MAX_INTERVAL_S, 60.0 / resp_bpm
+    ):
+        absolute_s = start_s + peak_s
+        if not breath_peak_times or absolute_s > breath_peak_times[-1]:
+            breath_peak_times.append(absolute_s)
+
+
+def _hrv_for_epoch(window_end_s: float, heart_peak_times: list[float], breath_peak_times: list[float]) -> dict[str, float]:
+    """Trailing 270s window, the same one es_core_compute_hrv takes, fed to
+    the same es_hrv_analyze: no HRV code in Python at all."""
+    window_start_s = window_end_s - HRV_WINDOW_SECONDS
+    heart_in_window = [t for t in heart_peak_times if window_start_s <= t <= window_end_s]
+    breath_in_window = [t for t in breath_peak_times if window_start_s <= t <= window_end_s]
+    heart_intervals, heart_times = _intervals_in_band(
+        heart_in_window, HEART_MIN_INTERVAL_S, HEART_MAX_INTERVAL_S)
+    breath_intervals, _ = _intervals_in_band(
+        breath_in_window, RESP_MIN_INTERVAL_S, RESP_MAX_INTERVAL_S)
+    return beat_detector_ffi.hrv_analyze(
+        heart_intervals, heart_times, breath_intervals, HRV_WINDOW_SECONDS)
+
+
 def extract_epoch_features(
     edf_path: Path,
     epoch_seconds: int = 30,
@@ -213,17 +295,7 @@ def extract_epoch_features(
     counts as reliable. Epochs past the end of the list count as no movement,
     which is what an actigraphy recording shorter than the PSG means."""
     rng = rng or np.random.default_rng()
-    reader = pyedflib.EdfReader(str(edf_path))
-    try:
-        ecg_idx = _find_channel(reader, ECG_CHANNELS)
-        resp_idx = _find_channel(reader, RESP_EFFORT_CHANNELS)
-
-        ecg_fs = reader.getSampleFrequency(ecg_idx)
-        resp_fs = reader.getSampleFrequency(resp_idx)
-        ecg = reader.readSignal(ecg_idx)
-        resp = reader.readSignal(resp_idx)
-    finally:
-        reader.close()
+    ecg, ecg_fs, resp, resp_fs = _read_channels(edf_path)
 
     ecg_filtered = _bandpass(ecg, ecg_fs, HEART_BAND_HZ)
     resp_filtered = _bandpass(resp, resp_fs, RESP_BAND_HZ)
@@ -241,15 +313,7 @@ def extract_epoch_features(
     breath_peak_times: list[float] = []
     for epoch_index in range(n_epochs):
         moved = bool(movement_flags[epoch_index]) if movement_flags is not None and epoch_index < len(movement_flags) else False
-
-        heart_bpms: list[float] = []
-        heart_variabilities: list[float] = []
-        resp_bpms: list[float] = []
-        resp_variabilities: list[float] = []
-        movements: list[float] = []
-        heart_reliable_polls = 0
-        resp_reliable_polls = 0
-        polls = 0
+        epoch = _EpochPolls()
 
         for poll in range(polls_per_epoch):
             end_s = epoch_index * epoch_seconds + POLL_INTERVAL_SECONDS * (poll + 1)
@@ -260,26 +324,20 @@ def extract_epoch_features(
             # usable window, the core reports nothing at all.
             if len(ecg_window) < int(2 * ecg_fs) or len(resp_window) < int(2 * resp_fs):
                 continue
-            polls += 1
+            epoch.polls += 1
 
             heart = detect_heart_poll(ecg_window, ecg_fs, start_s)
-            heart_bpm, heart_found = heart.bpm, heart.found
             append_new_peaks(heart_peak_times, heart.peak_times_s)
             heart_variability = (
-                _variability_ms(ecg_window, ecg_fs, HEART_MIN_INTERVAL_S, HEART_MAX_INTERVAL_S, heart_bpm)
-                if heart_found
+                _variability_ms(ecg_window, ecg_fs, HEART_MIN_INTERVAL_S, HEART_MAX_INTERVAL_S, heart.bpm)
+                if heart.found
                 else 0.0
             )
 
             resp_bpm, resp_confidence = _periodicity(resp_window, resp_fs, RESP_MIN_INTERVAL_S, RESP_MAX_INTERVAL_S)
             resp_found = resp_confidence >= MIN_CONFIDENCE_FOR_RELIABLE
             if resp_found:
-                for peak_s in beat_detector_ffi.peaks(
-                    resp_window.tolist(), resp_fs, RESP_MIN_INTERVAL_S, RESP_MAX_INTERVAL_S, 60.0 / resp_bpm
-                ):
-                    absolute_s = start_s + peak_s
-                    if not breath_peak_times or absolute_s > breath_peak_times[-1]:
-                        breath_peak_times.append(absolute_s)
+                _append_breath_peaks(breath_peak_times, resp_window, resp_fs, start_s, resp_bpm)
             resp_variability = (
                 _variability_ms(resp_window, resp_fs, RESP_MIN_INTERVAL_S, RESP_MAX_INTERVAL_S, resp_bpm)
                 if resp_found
@@ -297,50 +355,16 @@ def extract_epoch_features(
                     resp_bpm, resp_variability, 1.0 if moved else 0.0, noise_profile, rng
                 )
 
-            heart_reliable = heart_found and not moved
-            resp_reliable = resp_found and hardware_resp_reliable and not moved
-            if heart_reliable:
-                heart_reliable_polls += 1
-                heart_bpms.append(heart_bpm)
-                if heart_variability > 0.0:
-                    heart_variabilities.append(heart_variability)
-            if resp_reliable:
-                resp_reliable_polls += 1
-                resp_bpms.append(resp_bpm)
-                if resp_variability > 0.0:
-                    resp_variabilities.append(resp_variability)
-            movements.append(movement)
+            epoch.add(
+                heart_reliable=heart.found and not moved, heart_bpm=heart.bpm, heart_variability=heart_variability,
+                resp_reliable=resp_found and hardware_resp_reliable and not moved,
+                resp_bpm=resp_bpm, resp_variability=resp_variability, movement=movement,
+            )
 
-        if polls == 0:
+        if epoch.polls == 0:
             continue
-
-        # Trailing 270s window, the same one es_core_compute_hrv takes, fed to
-        # the same es_hrv_analyze: no HRV code in Python at all.
-        window_end_s = (epoch_index + 1) * epoch_seconds
-        window_start_s = window_end_s - HRV_WINDOW_SECONDS
-        heart_in_window = [t for t in heart_peak_times if window_start_s <= t <= window_end_s]
-        breath_in_window = [t for t in breath_peak_times if window_start_s <= t <= window_end_s]
-        heart_intervals, heart_times = _intervals_in_band(
-            heart_in_window, HEART_MIN_INTERVAL_S, HEART_MAX_INTERVAL_S)
-        breath_intervals, _ = _intervals_in_band(
-            breath_in_window, RESP_MIN_INTERVAL_S, RESP_MAX_INTERVAL_S)
-        hrv = beat_detector_ffi.hrv_analyze(
-            heart_intervals, heart_times, breath_intervals, HRV_WINDOW_SECONDS)
-
-        rows.append(
-            {
-                "epoch_index": epoch_index,
-                "heartRateBpmMean": _mean_or_zero(heart_bpms),
-                "heartRateVariabilityMsMean": _mean_or_zero(heart_variabilities),
-                "heartRateReliableFraction": heart_reliable_polls / polls,
-                "respRateBpmMean": _mean_or_zero(resp_bpms),
-                "respRateVariabilityMsMean": _mean_or_zero(resp_variabilities),
-                "respRateReliableFraction": resp_reliable_polls / polls,
-                "movementIntensityPeak": max(movements) if movements else 0.0,
-                "subSampleCount": polls,
-                **hrv,
-            }
-        )
+        hrv = _hrv_for_epoch((epoch_index + 1) * epoch_seconds, heart_peak_times, breath_peak_times)
+        rows.append(epoch.row(epoch_index, hrv))
 
     return pd.DataFrame(rows, columns=["epoch_index", *EPOCH_FEATURE_COLUMNS, "hrvAvailable"])
 

@@ -229,7 +229,7 @@ def _flatten_without_padding(y: np.ndarray, lengths: list[int]) -> np.ndarray:
     return np.concatenate([row[:length] for row, length in zip(y, lengths)])
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build the MESA training set, train the sleep-stage GRU, evaluate and export it.")
     parser.add_argument("--dataset-dir", type=Path, default=DEFAULT_DATASET_DIR)
     parser.add_argument("--fixtures-dir", type=Path, default=DEFAULT_FIXTURES_DIR)
@@ -265,59 +265,78 @@ def main(argv: list[str] | None = None) -> int:
         default=os.cpu_count() or 1,
         help="processes for feature extraction, one subject each (default: all cores; 1 = in-process)",
     )
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
 
-    cached = (
-        pd.read_csv(args.cache_path)
-        if args.cache_path is not None and args.cache_path.exists()
-        else None
-    )
-    if cached is not None:
+
+@dataclass
+class _FeatureFrame:
+    """Every subject's epochs with features and labels, as training reads them."""
+
+    everything: pd.DataFrame
+    subject_count: int
+    skipped: list[str]
+
+
+def _load_feature_frame(args: argparse.Namespace) -> _FeatureFrame | None:
+    """From the cache when there is one, else extracted from the dataset; None if too few subjects."""
+    if args.cache_path is not None and args.cache_path.exists():
+        cached = pd.read_csv(args.cache_path)
         print(f"feature frame read from the cache {args.cache_path}: {len(cached)} epochs")
+        return _FeatureFrame(cached, cached["subject_id"].nunique(), [])
 
-    subjects = collect_subjects(args.dataset_dir) if cached is None else []
-    if args.limit and cached is None:
+    subjects = collect_subjects(args.dataset_dir)
+    if args.limit:
         subjects = subjects[: args.limit]
-    if cached is None and len(subjects) < args.min_subjects:
+    if len(subjects) < args.min_subjects:
         print(
             f"only {len(subjects)} usable subject(s) under {args.dataset_dir}, "
             f"--min-subjects is {args.min_subjects}: refusing to train on a sample this small",
             file=sys.stderr,
         )
-        return 1
+        return None
 
     skipped: list[str] = []
-    if cached is not None:
-        everything = cached
-        subject_count = everything["subject_id"].nunique()
-    else:
-        noise_profile = None if args.no_noise else calibrate_from_fixtures(args.fixtures_dir)
-        frames = []
-        for subject_id, frame, error in extract_subject_frames(
-            subjects, args.dataset_dir, noise_profile, args.seed, args.workers
-        ):
-            if frame is None:
-                print(f"{subject_id}: skipped ({error})", file=sys.stderr)
-                skipped.append(subject_id)
-            else:
-                frames.append(frame)
-        if len(frames) < args.min_subjects:
-            print(
-                f"only {len(frames)} of {len(subjects)} subject(s) could be read, --min-subjects is {args.min_subjects}",
-                file=sys.stderr,
-            )
-            return 1
-        everything = pd.concat(frames, ignore_index=True)
-        subject_count = len(frames)
-        if args.cache_path is not None:
-            args.cache_path.parent.mkdir(parents=True, exist_ok=True)
-            everything.to_csv(args.cache_path, index=False)
-            print(f"feature frame written to the cache: {args.cache_path}")
-    splits = split_subjects(sorted(everything["subject_id"].unique().tolist()), train_frac=0.6, val_frac=0.2, seed=args.seed)
+    noise_profile = None if args.no_noise else calibrate_from_fixtures(args.fixtures_dir)
+    frames = []
+    for subject_id, frame, error in extract_subject_frames(
+        subjects, args.dataset_dir, noise_profile, args.seed, args.workers
+    ):
+        if frame is None:
+            print(f"{subject_id}: skipped ({error})", file=sys.stderr)
+            skipped.append(subject_id)
+        else:
+            frames.append(frame)
+    if len(frames) < args.min_subjects:
+        print(
+            f"only {len(frames)} of {len(subjects)} subject(s) could be read, --min-subjects is {args.min_subjects}",
+            file=sys.stderr,
+        )
+        return None
+    everything = pd.concat(frames, ignore_index=True)
+    if args.cache_path is not None:
+        args.cache_path.parent.mkdir(parents=True, exist_ok=True)
+        everything.to_csv(args.cache_path, index=False)
+        print(f"feature frame written to the cache: {args.cache_path}")
+    return _FeatureFrame(everything, len(frames), skipped)
+
+
+@dataclass
+class _Prepared:
+    """The normalized data split by subject, as padded sequences per split."""
+
+    splits: dict[str, list[str]]
+    stats: dict
+    train_features: pd.DataFrame
+    normalized: pd.DataFrame
+    sequences: dict[str, tuple[np.ndarray, np.ndarray, list[int]]]
+
+
+def _prepare(everything: pd.DataFrame, seed: int, subject_count: int) -> _Prepared | None:
+    splits = split_subjects(sorted(everything["subject_id"].unique().tolist()), train_frac=0.6, val_frac=0.2, seed=seed)
     empty = [name for name, ids in splits.items() if not ids]
     if empty:
         print(f"split(s) {empty} came out empty with {subject_count} subject(s): need at least 4", file=sys.stderr)
-        return 1
+        return None
     train_features = everything[everything["subject_id"].isin(splits["train"])][EPOCH_FEATURE_COLUMNS]
     stats = fit_normalization(train_features)
     normalized = everything.copy()
@@ -329,10 +348,13 @@ def main(argv: list[str] | None = None) -> int:
         X, y, order = build_sequences(part, "subject_id", "epoch_index", "label", EPOCH_FEATURE_COLUMNS)
         lengths = [int((part["subject_id"] == s).sum()) for s in order]
         sequences[name] = (X, y, lengths)
+    return _Prepared(splits, stats, train_features, normalized, sequences)
 
-    X_train, y_train, train_lengths = sequences["train"]
-    X_val, y_val, val_lengths = sequences["val"]
-    model = train_model(
+
+def _train(prepared: _Prepared, args: argparse.Namespace):
+    X_train, y_train, train_lengths = prepared.sequences["train"]
+    X_val, y_val, val_lengths = prepared.sequences["val"]
+    return train_model(
         X_train,
         y_train,
         X_val,
@@ -344,45 +366,68 @@ def main(argv: list[str] | None = None) -> int:
         val_sample_weight=sample_weights(y_val, val_lengths, len(SleepClass), mode=args.class_weight),
     )
 
-    X_test, y_test, test_lengths = sequences["test"]
+
+def _evaluate_on_test(model, prepared: _Prepared):
+    X_test, y_test, test_lengths = prepared.sequences["test"]
     predictions = np.argmax(model.predict(X_test, verbose=0), axis=-1)
-    report = evaluate(
+    return evaluate(
         _flatten_without_padding(y_test, test_lengths),
         _flatten_without_padding(predictions, test_lengths),
         n_classes=len(SleepClass),
     )
 
-    label_map = {int(member): member.name for member in SleepClass}
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+
+def _export(model, prepared: _Prepared, everything: pd.DataFrame, label_map: dict, output_dir: Path):
+    """Exports the model and checks it on a held-out night; returns (version, parity error, golden subject)."""
+    output_dir.mkdir(parents=True, exist_ok=True)
     from sleepstage.export import MODEL_FILE, export_model, step_parity_error, write_golden
 
     model_version = export_model(
-        model, stats, label_map, args.output_dir,
-        feature_order=EPOCH_FEATURE_COLUMNS, constant_features=constant_features(train_features),
+        model, prepared.stats, label_map, output_dir,
+        feature_order=EPOCH_FEATURE_COLUMNS, constant_features=constant_features(prepared.train_features),
     )
-    model.save(args.output_dir / "model.keras")
+    model.save(output_dir / "model.keras")
 
     # The phone steps the exported model one epoch at a time; prove on a real
     # held-out night that this gives the trained model's probabilities, and
     # leave the first epochs of that night, raw, as the phone's own fixture.
+    X_test, _, test_lengths = prepared.sequences["test"]
     _, _, test_order = build_sequences(
-        normalized[normalized["subject_id"].isin(splits["test"])], "subject_id", "epoch_index", "label", EPOCH_FEATURE_COLUMNS
+        prepared.normalized[prepared.normalized["subject_id"].isin(prepared.splits["test"])],
+        "subject_id", "epoch_index", "label", EPOCH_FEATURE_COLUMNS,
     )
     golden_subject = test_order[0]
     golden_index = test_order.index(golden_subject)
     parity_error = step_parity_error(
-        model, args.output_dir / MODEL_FILE, X_test[golden_index, : test_lengths[golden_index]]
+        model, output_dir / MODEL_FILE, X_test[golden_index, : test_lengths[golden_index]]
     )
     raw_night = everything[everything["subject_id"] == golden_subject].sort_values("epoch_index")
     write_golden(
         model,
-        args.output_dir / MODEL_FILE,
+        output_dir / MODEL_FILE,
         raw_night[EPOCH_FEATURE_COLUMNS].to_numpy(dtype=np.float64)[:GOLDEN_EPOCHS],
-        stats,
+        prepared.stats,
         EPOCH_FEATURE_COLUMNS,
         model_version,
-        args.output_dir / "golden.json",
+        output_dir / "golden.json",
     )
+    return model_version, parity_error, golden_subject
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    frame = _load_feature_frame(args)
+    if frame is None:
+        return 1
+    prepared = _prepare(frame.everything, args.seed, frame.subject_count)
+    if prepared is None:
+        return 1
+    model = _train(prepared, args)
+    report = _evaluate_on_test(model, prepared)
+
+    label_map = {int(member): member.name for member in SleepClass}
+    model_version, parity_error, golden_subject = _export(model, prepared, frame.everything, label_map, args.output_dir)
+    test_lengths = prepared.sequences["test"][2]
     (args.output_dir / "report.json").write_text(
         json.dumps(
             {
@@ -391,10 +436,10 @@ def main(argv: list[str] | None = None) -> int:
                 "cohens_kappa": report.cohens_kappa,
                 "confusion_matrix": report.confusion_matrix.tolist(),
                 "per_class_f1": {label_map[k]: v for k, v in report.per_class_f1.items()},
-                "subjects_used": subject_count,
-                "subjects_skipped": skipped,
-                "split_sizes": {name: len(ids) for name, ids in splits.items()},
-                "split_subject_ids": {name: list(ids) for name, ids in splits.items()},
+                "subjects_used": frame.subject_count,
+                "subjects_skipped": frame.skipped,
+                "split_sizes": {name: len(ids) for name, ids in prepared.splits.items()},
+                "split_subject_ids": {name: list(ids) for name, ids in prepared.splits.items()},
                 "epochs_scored": int(sum(test_lengths)),
                 "training_epochs_requested": args.epochs,
                 "noise_injected": not args.no_noise,
@@ -415,6 +460,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"confusion matrix (rows = true {[m.name for m in SleepClass]}):\n{report.confusion_matrix}")
     print(f"model {model_version}, step/sequence parity on {golden_subject}: max |diff| {parity_error:.2e}")
     if parity_error > STEP_PARITY_TOLERANCE:
+        from sleepstage.export import MODEL_FILE
+
         print(
             f"the exported step model differs from the trained one by {parity_error:.2e} "
             f"(tolerance {STEP_PARITY_TOLERANCE}): do not ship it",
@@ -426,7 +473,6 @@ def main(argv: list[str] | None = None) -> int:
             (args.output_dir / name).unlink(missing_ok=True)
         return 1
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
