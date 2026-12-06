@@ -9,11 +9,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.essensor.capture.R
 import com.essensor.capture.calculator.TimeFormat
@@ -85,50 +81,18 @@ fun SettingsCalculatorScreen() {
             }
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = cycleMinutesText,
-            onValueChange = { cycleMinutesText = it },
-            label = { Text(stringResource(R.string.settings_calculator_cycle_minutes_label)) },
-            isError = !cycleMinutesValid,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        NumberField(cycleMinutesText, { cycleMinutesText = it }, R.string.settings_calculator_cycle_minutes_label, isError = !cycleMinutesValid)
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = cycleCountText,
-            onValueChange = { cycleCountText = it },
-            label = { Text(stringResource(R.string.settings_calculator_cycle_count_label)) },
-            isError = !cycleCountValid,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        NumberField(cycleCountText, { cycleCountText = it }, R.string.settings_calculator_cycle_count_label, isError = !cycleCountValid)
         Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(R.string.settings_calculator_show_duration_label), modifier = Modifier.weight(1f))
-            Switch(
-                checked = showEstimatedSleepLength,
-                onCheckedChange = {
-                    showEstimatedSleepLength = it
-                    CalculatorPrefs.setShowEstimatedSleepLength(context, it)
-                },
-            )
+        SwitchRow(R.string.settings_calculator_show_duration_label, showEstimatedSleepLength) {
+            showEstimatedSleepLength = it
+            CalculatorPrefs.setShowEstimatedSleepLength(context, it)
         }
         Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(R.string.settings_calculator_show_cycles_label), modifier = Modifier.weight(1f))
-            Switch(
-                checked = showNumberOfCycles,
-                onCheckedChange = {
-                    showNumberOfCycles = it
-                    CalculatorPrefs.setShowNumberOfCycles(context, it)
-                },
-            )
+        SwitchRow(R.string.settings_calculator_show_cycles_label, showNumberOfCycles) {
+            showNumberOfCycles = it
+            CalculatorPrefs.setShowNumberOfCycles(context, it)
         }
     }
 }
