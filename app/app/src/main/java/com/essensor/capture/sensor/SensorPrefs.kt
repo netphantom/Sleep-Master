@@ -1,6 +1,7 @@
 package com.essensor.capture.sensor
 
 import android.content.Context
+import com.essensor.capture.sensor.driver.SensorDrivers
 
 /** The last sensor seen and when its last data arrived, so the UI can show it with the service stopped. */
 object SensorPrefs {
@@ -26,7 +27,7 @@ object SensorPrefs {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val name = prefs.getString(NAME, null) ?: return null
         val address = prefs.getString(ADDRESS, null) ?: ""
-        val sensor = descriptorForAdvertisedName(name, address)?.copy(
+        val sensor = SensorDrivers.recognise(name, address)?.descriptor?.copy(
             address = prefs.getString(ADDRESS, null),
             firmware = prefs.getString(FIRMWARE, null),
         ) ?: return null

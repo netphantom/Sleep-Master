@@ -1,6 +1,8 @@
 package com.essensor.capture
 
-import com.essensor.capture.sensor.descriptorForAdvertisedName
+import com.essensor.capture.sensor.driver.GattProfile
+import com.essensor.capture.sensor.driver.Recognised
+import com.essensor.capture.sensor.driver.SensorDrivers
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -18,15 +20,8 @@ import android.os.Handler
 import android.os.Looper
 import java.util.UUID
 
-private val SERVICE_UUID: UUID = UUID.fromString("0000fff0-0000-1000-8000-00805f9b34fb")
-private val CHAR_DATA_UUID: UUID = UUID.fromString("0000fff6-0000-1000-8000-00805f9b34fb")
-private val CHAR_KEEPALIVE_UUID: UUID = UUID.fromString("0000fff3-0000-1000-8000-00805f9b34fb")
-private val VERSION_SERVICE_UUID: UUID = UUID.fromString("0000180a-0000-1000-8000-00805f9b34fb")
-private val VERSION_CHAR_UUID: UUID = UUID.fromString("00002a28-0000-1000-8000-00805f9b34fb")
+/** Client Characteristic Configuration descriptor: standard BLE, the same for every sensor. */
 private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
-
-private const val KEEP_ALIVE_VALUE: Byte = 0x3C
-private const val KEEP_ALIVE_MIN_PERIOD_MS = 10_000L
 
 interface BleCaptureListener {
     fun onStatus(text: String)
@@ -37,17 +32,18 @@ interface BleCaptureListener {
     fun onScanStarted() {}
 
     /** A supported sensor answered the scan; connecting to it next. */
-    fun onDeviceFound(name: String, address: String) {}
+    fun onDeviceFound(found: Recognised) {}
 
     /** The firmware version string read from the device. */
     fun onFirmware(version: String) {}
 }
 
 /**
- * Reproduces the init sequence of BLEGattWorker.java (see PROTOCOL.md):
- * scan by name prefix -> connect -> discoverServices -> read version
- * (2a28) -> enable notify on fff6 -> keep-alive (0x3C) on fff3, then
- * resent on every data notification with a 10s throttle. GATT
+ * Connects to the first device a registered driver recognises and runs
+ * its GATT profile: scan -> connect -> discoverServices -> read the
+ * firmware version (if the profile has one) -> enable notifications on
+ * the data characteristic -> keep-alive (if any), resent on data with the
+ * driver's throttle. Nothing here is specific to a sensor. GATT
  * operations are explicitly queued: Android does not guarantee correct
  * results if more than one is started at a time without waiting for the
  * previous one's callback.
@@ -60,6 +56,9 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var gatt: BluetoothGatt? = null
+
+    /** The GATT profile of the device being connected; set when a scan finds it. */
+    private var profile: GattProfile? = null
     private var lastKeepAliveSentAt = -1L
     private var scanning = false
 
@@ -69,9 +68,11 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val name = result.device.name ?: return
-            if (descriptorForAdvertisedName(name, result.device.address) != null) {
+            val found = SensorDrivers.recognise(name, result.device.address)
+            if (found != null) {
                 stopScan()
-                listener.onDeviceFound(name, result.device.address)
+                profile = found.driver.gatt
+                listener.onDeviceFound(found)
                 listener.onStatus("Found $name (${result.device.address}), connecting...")
                 connect(result.device)
             }
@@ -177,16 +178,17 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
 
     private fun sendKeepAlive(force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (!force && lastKeepAliveSentAt >= 0 && now - lastKeepAliveSentAt < KEEP_ALIVE_MIN_PERIOD_MS) {
+        val keepAlive = profile?.keepAlive ?: return
+        if (!force && lastKeepAliveSentAt >= 0 && now - lastKeepAliveSentAt < keepAlive.minPeriodMs) {
             return
         }
         val g = gatt ?: return
-        val char = g.getService(SERVICE_UUID)?.getCharacteristic(CHAR_KEEPALIVE_UUID) ?: return
+        val char = g.getService(keepAlive.char.service)?.getCharacteristic(keepAlive.char.characteristic) ?: return
         lastKeepAliveSentAt = now
         enqueue {
             char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
             @Suppress("DEPRECATION")
-            char.value = byteArrayOf(KEEP_ALIVE_VALUE)
+            char.value = keepAlive.value
             @Suppress("DEPRECATION")
             val ok = g.writeCharacteristic(char)
             listener.onStatus("keep-alive written (queued=$ok)")
@@ -243,10 +245,15 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
                     dropConnection(g, "Service discovery failed", status)
                     return@post
                 }
-                val versionChar = g.getService(VERSION_SERVICE_UUID)?.getCharacteristic(VERSION_CHAR_UUID)
-                val dataChar = g.getService(SERVICE_UUID)?.getCharacteristic(CHAR_DATA_UUID)
+                val p = profile
+                if (p == null) {
+                    dropConnection(g, "No sensor profile", BluetoothGatt.GATT_FAILURE)
+                    return@post
+                }
+                val versionChar = p.firmware?.let { g.getService(it.service)?.getCharacteristic(it.characteristic) }
+                val dataChar = g.getService(p.data.service)?.getCharacteristic(p.data.characteristic)
                 if (dataChar == null) {
-                    dropConnection(g, "Data characteristic (fff6) not found", status)
+                    dropConnection(g, "Data characteristic (${p.data.characteristic}) not found", status)
                     return@post
                 }
                 if (versionChar != null) {
@@ -256,14 +263,14 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
                     g.setCharacteristicNotification(dataChar, true)
                     val descriptor = dataChar.getDescriptor(CCCD_UUID)
                     if (descriptor == null) {
-                        dropConnection(g, "Notification descriptor of fff6 not found", BluetoothGatt.GATT_FAILURE)
+                        dropConnection(g, "Notification descriptor of the data characteristic not found", BluetoothGatt.GATT_FAILURE)
                         return@enqueue
                     }
                     @Suppress("DEPRECATION")
                     descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
                     @Suppress("DEPRECATION")
                     if (!g.writeDescriptor(descriptor)) {
-                        dropConnection(g, "Could not enable notifications on fff6", BluetoothGatt.GATT_FAILURE)
+                        dropConnection(g, "Could not enable notifications on the data characteristic", BluetoothGatt.GATT_FAILURE)
                     }
                 }
             }
@@ -271,7 +278,7 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
 
         override fun onCharacteristicRead(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
             mainHandler.post {
-                if (characteristic.uuid == VERSION_CHAR_UUID) {
+                if (characteristic.uuid == profile?.firmware?.characteristic) {
                     @Suppress("DEPRECATION")
                     val value = characteristic.value ?: ByteArray(0)
                     listener.onStatus("Firmware version: ${String(value)}")
@@ -284,7 +291,7 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
             mainHandler.post {
                 if (descriptor.uuid == CCCD_UUID && status != BluetoothGatt.GATT_SUCCESS) {
-                    dropConnection(g, "Enabling notifications on fff6 failed", status)
+                    dropConnection(g, "Enabling notifications on the data characteristic failed", status)
                     return@post
                 }
                 if (descriptor.uuid == CCCD_UUID) {

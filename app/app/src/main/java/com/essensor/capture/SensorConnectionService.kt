@@ -3,7 +3,8 @@ package com.essensor.capture
 import com.essensor.capture.sensor.LinkState
 import com.essensor.capture.sensor.LinkTracker
 import com.essensor.capture.sensor.SensorLink
-import com.essensor.capture.sensor.descriptorForAdvertisedName
+import com.essensor.capture.sensor.driver.FrameDecoder
+import com.essensor.capture.sensor.driver.Recognised
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,7 +62,10 @@ class SensorConnectionService : Service(), BleCaptureListener {
     private val binder = LocalBinder()
     private val reconnectPolicy = ReconnectPolicy()
     private lateinit var sessionKeeper: SessionKeeper
-    private val frameParser = RawFrameParser()
+    // One decoder per driver, kept across reconnections like the parser
+    // before drivers existed; replaced only if a different driver connects.
+    private var decoder: FrameDecoder? = null
+    private var decoderDriverId: String? = null
     // Every field below is touched on the main thread only: BLE callbacks,
     // the broadcast receiver and this scope all run there. Room's suspend
     // calls do their I/O on their own threads.
@@ -325,8 +329,12 @@ class SensorConnectionService : Service(), BleCaptureListener {
         linkTracker.setState(LinkState.SEARCHING)
     }
 
-    override fun onDeviceFound(name: String, address: String) {
-        descriptorForAdvertisedName(name, address)?.let { linkTracker.found(it, System.currentTimeMillis()) }
+    override fun onDeviceFound(found: Recognised) {
+        if (found.driver.id != decoderDriverId) {
+            decoder = found.driver.newDecoder()
+            decoderDriverId = found.driver.id
+        }
+        linkTracker.found(found.descriptor, System.currentTimeMillis())
     }
 
     override fun onFirmware(version: String) {
@@ -334,7 +342,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
     }
 
     override fun onFrame(timestampMs: Long, data: ByteArray) {
-        val frames = frameParser.feed(data)
+        val frames = decoder?.feed(data) ?: return
         for (frame in frames) {
             if (!frame.checksumOk) continue
             EssensorCoreBridge.feed(coreHandle, frame.payload, timestampMs)

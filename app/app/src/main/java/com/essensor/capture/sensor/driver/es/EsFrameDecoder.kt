@@ -1,4 +1,7 @@
-package com.essensor.capture
+package com.essensor.capture.sensor.driver.es
+
+import com.essensor.capture.sensor.driver.FrameDecoder
+import com.essensor.capture.sensor.driver.SensorFrame
 
 private const val FRAME_HEADER = 0xAA
 private const val FRAME_SIZE_BYTE = 0x64
@@ -6,8 +9,6 @@ private const val FRAME_FOOTER = 0xCC
 private const val FRAME_BODY_LEN = 97
 private const val FRAME_PAYLOAD_LEN = 90
 private const val FRAME_LEN = 1 + 1 + FRAME_BODY_LEN + 2 + 1 // 102
-
-data class ParsedFrame(val counter: Int, val payload: ByteArray, val checksumOk: Boolean)
 
 /**
  * Kotlin port of a reference Python (Bleak) RawFrameParser, validated
@@ -17,7 +18,7 @@ data class ParsedFrame(val counter: Int, val payload: ByteArray, val checksumOk:
  * never negotiated) into 102-byte frames and extracts the validated
  * 90-byte piezo payload the DSP core expects.
  */
-class RawFrameParser {
+class EsFrameDecoder : FrameDecoder {
     // Bytes not consumed yet: buf[start until end]. Compacted when a chunk
     // arrives, and doubled when the chunk still does not fit; it never shrinks.
     private var buf = ByteArray(2 * FRAME_LEN)
@@ -29,9 +30,9 @@ class RawFrameParser {
     /** Unsigned value of the i-th unconsumed byte. */
     private fun at(i: Int): Int = buf[start + i].toInt() and 0xFF
 
-    fun feed(chunk: ByteArray): List<ParsedFrame> {
+    override fun feed(chunk: ByteArray): List<SensorFrame> {
         append(chunk)
-        val frames = mutableListOf<ParsedFrame>()
+        val frames = mutableListOf<SensorFrame>()
         while (true) {
             val (frame, consumed) = tryExtractOne()
             if (consumed == 0) break
@@ -57,7 +58,7 @@ class RawFrameParser {
         return -1
     }
 
-    private fun tryExtractOne(): Pair<ParsedFrame?, Int> {
+    private fun tryExtractOne(): Pair<SensorFrame?, Int> {
         val idx = indexOfHeader()
         if (idx == -1) {
             // No header in the buffer: keep it short so it doesn't grow forever.
@@ -95,6 +96,6 @@ class RawFrameParser {
         // Body indices 5..94 (1-based).
         val payload = buf.copyOfRange(start + 2 + 4, start + 2 + 4 + FRAME_PAYLOAD_LEN)
 
-        return ParsedFrame(counter, payload, received == calc) to FRAME_LEN
+        return SensorFrame(counter, payload, received == calc) to FRAME_LEN
     }
 }

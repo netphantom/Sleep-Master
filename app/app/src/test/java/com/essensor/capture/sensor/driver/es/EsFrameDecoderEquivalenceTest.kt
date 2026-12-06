@@ -1,11 +1,13 @@
-package com.essensor.capture
+package com.essensor.capture.sensor.driver.es
+
+import com.essensor.capture.sensor.driver.SensorFrame
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import kotlin.random.Random
 
 /** The byte-buffer parser gives exactly the frames the old ArrayDeque one gave. */
-class RawFrameParserEquivalenceTest {
+class EsFrameDecoderEquivalenceTest {
     private fun frame(rnd: Random, corrupt: Boolean): ByteArray {
         val body = ByteArray(97) { rnd.nextInt(256).toByte() }
         val sum = (body.sumOf { it.toInt() and 0xFF } + 270 + if (corrupt) 1 else 0) and 0xFFFF
@@ -25,14 +27,14 @@ class RawFrameParserEquivalenceTest {
         return stream
     }
 
-    private fun List<ParsedFrame>.comparable() = map { Triple(it.counter, it.payload.toList(), it.checksumOk) }
+    private fun List<SensorFrame>.comparable() = map { Triple(it.counter, it.payload.toList(), it.checksumOk) }
 
     /** One feed() with many frames at once: the buffer has to grow past its starting size. */
     @Test
     fun sameFramesWhenTheWholeStreamComesInOneChunk() {
         repeat(50) { seed ->
             val stream = stream(Random(seed))
-            assertEquals("seed $seed", ReferenceParser().feed(stream).comparable(), RawFrameParser().feed(stream).comparable())
+            assertEquals("seed $seed", ReferenceParser().feed(stream).comparable(), EsFrameDecoder().feed(stream).comparable())
         }
     }
 
@@ -42,7 +44,7 @@ class RawFrameParserEquivalenceTest {
             val rnd = Random(seed)
             val stream = stream(rnd)
             val reference = ReferenceParser()
-            val parser = RawFrameParser()
+            val parser = EsFrameDecoder()
             var i = 0
             while (i < stream.size) {
                 val n = minOf(rnd.nextInt(1, 40), stream.size - i)
@@ -61,9 +63,9 @@ private class ReferenceParser {
     // Unsigned byte values (0..255) held as Int for simplicity.
     private val buf = ArrayDeque<Int>()
 
-    fun feed(chunk: ByteArray): List<ParsedFrame> {
+    fun feed(chunk: ByteArray): List<SensorFrame> {
         for (b in chunk) buf.addLast(b.toInt() and 0xFF)
-        val frames = mutableListOf<ParsedFrame>()
+        val frames = mutableListOf<SensorFrame>()
         while (true) {
             val (frame, consumed) = tryExtractOne()
             if (consumed == 0) break
@@ -73,7 +75,7 @@ private class ReferenceParser {
         return frames
     }
 
-    private fun tryExtractOne(): Pair<ParsedFrame?, Int> {
+    private fun tryExtractOne(): Pair<SensorFrame?, Int> {
         val idx = buf.indexOf(0xAA)
         if (idx == -1) {
             // No header in the buffer: keep it short so it doesn't grow forever.
@@ -116,6 +118,6 @@ private class ReferenceParser {
             return null to 1
         }
 
-        return ParsedFrame(counter, payload, checksumOk) to totalLen
+        return SensorFrame(counter, payload, checksumOk) to totalLen
     }
 }

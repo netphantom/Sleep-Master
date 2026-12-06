@@ -144,8 +144,8 @@ features the phone computes.
 | Package | Responsibility |
 |---|---|
 | `SensorConnectionService` | Foreground service that owns the BLE link for the night. |
-| `BleGattClient`, `RawFrameParser` | Bluetooth GATT connection and the sensor's frame format. |
-| `sensor/` | What the UI knows about the sensor: descriptor, link state, persistence, service binding. |
+| `BleGattClient` | Bluetooth scan and GATT connection, driven by the sensor's driver. |
+| `sensor/` | What the UI knows about the sensor (descriptor, link state, persistence, service binding); `sensor/driver/` holds the sensor drivers. |
 | `EssensorCoreBridge` | JNI bridge to the C++ core. |
 | `recording/` | Readings, 30 s epochs and session bookkeeping while a night is recorded. |
 | `staging/` | Sleep-stage inference with LiteRT. |
@@ -185,7 +185,7 @@ not in this repository; they are skipped when the captures are missing.
 
 | You want to… | Start here |
 |---|---|
-| **Support another sensor** | `sensor/` and `BleGattClient`. A driver interface that isolates the device protocol (discovery, GATT, frame parsing) is in progress; until it lands, open an issue to discuss the device first. |
+| **Support another sensor** | Implement `SensorDriver` (`app/…/sensor/driver/`): how to recognise the device in a scan, its GATT profile (data, firmware, keep-alive) and a `FrameDecoder` for its notifications; then add it to `SensorDrivers.all`. `EsSensorDriver` is the reference. The BLE client and the service need no changes. A sensor whose signal is not the ES-Sensor's piezo format also needs a new entry point in the core: open an issue first. |
 | **Improve signal processing** | `core/src/`. Every stage has its own class and tests in `core/test/`. The HRV fields are declared once in the `ES_HRV_FIELDS` X-macro in `core/include/essensor_core.h`: the C struct, the JNI array, the Room columns' order and the Python feature names all derive from it, and contract tests fail if a copy drifts. |
 | **Retrain or change the model** | [`ml/README.md`](ml/README.md). You need your own access to MESA through the NSRR. The exported model and its normalisation statistics go to `app/app/src/main/assets/sleepstage/`. |
 | **Add a translation** | Copy `app/app/src/main/res/values/strings.xml` into `values-<lang>/` and translate it; add the language to `onboarding/OnboardingLanguages.kt`. |

@@ -1,4 +1,6 @@
-package com.essensor.capture
+package com.essensor.capture.sensor.driver.es
+
+import com.essensor.capture.sensor.driver.SensorFrame
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,7 +12,7 @@ import org.junit.Test
  * Kept in sync intentionally: this class is a line-by-line Kotlin port
  * of that already-hardware-validated parser.
  */
-class RawFrameParserTest {
+class EsFrameDecoderTest {
 
     private fun buildFrame(counter: Int, payload: ByteArray): ByteArray {
         val body = IntArray(97)
@@ -38,7 +40,7 @@ class RawFrameParserTest {
     @Test
     fun `clean single frame is parsed correctly`() {
         val payload = ByteArray(90) { it.toByte() }
-        val parser = RawFrameParser()
+        val parser = EsFrameDecoder()
         val frames = parser.feed(buildFrame(5, payload))
 
         assertEquals(1, frames.size)
@@ -51,7 +53,7 @@ class RawFrameParserTest {
     fun `recovers after a trap 0xAA right after a real header`() {
         val payload = ByteArray(90) { 1 }
         val trap = byteArrayOf(0xAA.toByte(), 0xAA.toByte()) + buildFrame(9, payload)
-        val parser = RawFrameParser()
+        val parser = EsFrameDecoder()
         val frames = parser.feed(trap)
 
         assertEquals(1, frames.size)
@@ -62,8 +64,8 @@ class RawFrameParserTest {
     fun `frame split across multiple BLE notifications reassembles correctly`() {
         val payload = ByteArray(90) { 2 }
         val full = buildFrame(42, payload)
-        val parser = RawFrameParser()
-        val results = mutableListOf<ParsedFrame>()
+        val parser = EsFrameDecoder()
+        val results = mutableListOf<SensorFrame>()
         var i = 0
         while (i < full.size) {
             val end = minOf(i + 20, full.size)
@@ -80,7 +82,7 @@ class RawFrameParserTest {
         val payload = ByteArray(90)
         val frame = buildFrame(1, payload)
         frame[frame.size - 2] = (frame[frame.size - 2].toInt() xor 0xFF).toByte() // break checksum byte 2
-        val parser = RawFrameParser()
+        val parser = EsFrameDecoder()
         val frames = parser.feed(frame)
 
         assertEquals(1, frames.size)
@@ -91,7 +93,7 @@ class RawFrameParserTest {
     fun `a wrong high checksum byte is detected too`() {
         val frame = buildFrame(1, ByteArray(90) { 0x7F })
         frame[frame.size - 3] = (frame[frame.size - 3].toInt() xor 0x01).toByte()
-        val frames = RawFrameParser().feed(frame)
+        val frames = EsFrameDecoder().feed(frame)
 
         assertEquals(1, frames.size)
         assertFalse(frames[0].checksumOk)
