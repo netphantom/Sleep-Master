@@ -7,11 +7,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.padding
+import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -68,7 +70,7 @@ class MainActivity : AppCompatActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        val startDestination = if (OnboardingPrefs.isCompleted(this)) "home" else "language"
+        val startDestination = if (OnboardingPrefs.isCompleted(this)) TopLevelTab.HOME.route else "language"
         setContent {
             SleepMasterTheme {
                 SleepMasterNavHost(startDestination = startDestination)
@@ -77,7 +79,15 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
-private val BOTTOM_BAR_ROUTES = setOf("home", "history", "settings", "calculator")
+/** The tabs of the bottom bar, in order. */
+private enum class TopLevelTab(val route: String, val icon: ImageVector, @StringRes val label: Int) {
+    HOME("home", Icons.Filled.NightsStay, R.string.nav_home),
+    HISTORY("history", Icons.Filled.CalendarMonth, R.string.nav_history),
+    CALCULATOR("calculator", Icons.Filled.Bedtime, R.string.nav_calculator),
+    SETTINGS("settings", Icons.Filled.Settings, R.string.nav_settings),
+}
+
+private val BOTTOM_BAR_ROUTES = TopLevelTab.entries.map { it.route }.toSet()
 
 @Composable
 private fun SleepMasterNavHost(
@@ -117,66 +127,23 @@ private fun SleepMasterNavHost(
                     // no saveState/restoreState: that would retain stale
                     // History/NightDetail/Settings/Calculator ViewModels
                     // across visits.
-                    NavigationBarItem(
-                        selected = currentRoute == "home",
-                        onClick = {
-                            if (currentRoute != "home") {
-                                navController.navigate("home") {
-                                    popUpTo("home") { inclusive = true }
-                                    launchSingleTop = true
+                    for (tab in TopLevelTab.entries) {
+                        NavigationBarItem(
+                            selected = currentRoute == tab.route,
+                            onClick = {
+                                if (currentRoute != tab.route) {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(TopLevelTab.HOME.route) { inclusive = tab == TopLevelTab.HOME }
+                                        launchSingleTop = true
+                                    }
                                 }
-                            }
-                        },
-                        icon = { Icon(Icons.Filled.NightsStay, contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_home)) },
-                        colors = itemColors,
-                        modifier = Modifier.testTag("navTab-home"),
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == "history",
-                        onClick = {
-                            if (currentRoute != "history") {
-                                navController.navigate("history") {
-                                    popUpTo("home") { inclusive = false }
-                                    launchSingleTop = true
-                                }
-                            }
-                        },
-                        icon = { Icon(Icons.Filled.CalendarMonth, contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_history)) },
-                        colors = itemColors,
-                        modifier = Modifier.testTag("navTab-history"),
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == "calculator",
-                        onClick = {
-                            if (currentRoute != "calculator") {
-                                navController.navigate("calculator") {
-                                    popUpTo("home") { inclusive = false }
-                                    launchSingleTop = true
-                                }
-                            }
-                        },
-                        icon = { Icon(Icons.Filled.Bedtime, contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_calculator)) },
-                        colors = itemColors,
-                        modifier = Modifier.testTag("navTab-calculator"),
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == "settings",
-                        onClick = {
-                            if (currentRoute != "settings") {
-                                navController.navigate("settings") {
-                                    popUpTo("home") { inclusive = false }
-                                    launchSingleTop = true
-                                }
-                            }
-                        },
-                        icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_settings)) },
-                        colors = itemColors,
-                        modifier = Modifier.testTag("navTab-settings"),
-                    )
+                            },
+                            icon = { Icon(tab.icon, contentDescription = null) },
+                            label = { Text(stringResource(tab.label)) },
+                            colors = itemColors,
+                            modifier = Modifier.testTag("navTab-${tab.route}"),
+                        )
+                    }
                 }
             }
         },
@@ -195,7 +162,7 @@ private fun SleepMasterNavHost(
                         navController.navigate("storage")
                     } else {
                         OnboardingPrefs.setCompleted(context)
-                        navController.navigate("home") {
+                        navController.navigate(TopLevelTab.HOME.route) {
                             popUpTo("language") { inclusive = true }
                         }
                     }
@@ -204,12 +171,12 @@ private fun SleepMasterNavHost(
             composable("storage") {
                 StorageScreen(onNext = {
                     OnboardingPrefs.setCompleted(context)
-                    navController.navigate("home") {
+                    navController.navigate(TopLevelTab.HOME.route) {
                         popUpTo("language") { inclusive = true }
                     }
                 })
             }
-            composable("home") {
+            composable(TopLevelTab.HOME.route) {
                 NightScreen(onOpenNight = { ids -> navController.navigate("nightDetail/$ids") })
             }
             composable(
@@ -235,7 +202,7 @@ private fun SleepMasterNavHost(
                     .split(',').mapNotNull { it.trim().toLongOrNull() }
                 NightDetailScreen(sessionIds = ids, onBack = { navController.popBackStack() })
             }
-            composable("settings") {
+            composable(TopLevelTab.SETTINGS.route) {
                 SettingsScreen(
                     onLanguageClick = { navController.navigate("settingsLanguage") },
                     onThresholdsClick = { navController.navigate("settingsThresholds") },
@@ -256,7 +223,7 @@ private fun SleepMasterNavHost(
             composable("settingsStorage") {
                 SettingsStorageScreen()
             }
-            composable("calculator") {
+            composable(TopLevelTab.CALCULATOR.route) {
                 CalculatorScreen()
             }
         }

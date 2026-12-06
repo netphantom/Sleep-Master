@@ -68,7 +68,7 @@ class StorageMigrationTest {
 
     @Test
     fun migratingToTheCurrentLocationIsANoOpThatStillSucceeds() = runBlocking {
-        // Exercises migrateTo's early-return branch (oldFile == newFile):
+        // Exercises moveTo's early-return branch (oldFile == newFile):
         // already Internal, "migrating" to Internal again shouldn't touch any
         // file, shouldn't stop the service, and should still report success.
         // The genuine "no volume available" case is already covered as pure
