@@ -1,5 +1,6 @@
 package com.essensor.capture.staging
 
+import com.essensor.capture.HrvValues
 import com.essensor.capture.SleepEpochFeature
 import kotlin.math.abs
 
@@ -31,28 +32,8 @@ private val BASE: Map<String, (SleepEpochFeature) -> Double?> = mapOf(
     "subSampleCount" to { it.subSampleCount.toDouble() },
 )
 
-private val HRV: Map<String, (SleepEpochFeature) -> Double?> = mapOf(
-    "hrvHrMean" to { it.hrvHrMean },
-    "hrvHrStd" to { it.hrvHrStd },
-    "hrvSdnnMs" to { it.hrvSdnnMs },
-    "hrvRmssdMs" to { it.hrvRmssdMs },
-    "hrvPnn50" to { it.hrvPnn50 },
-    "hrvIbiP10Ms" to { it.hrvIbiP10Ms },
-    "hrvIbiP90Ms" to { it.hrvIbiP90Ms },
-    "hrvIbiRangeMs" to { it.hrvIbiRangeMs },
-    "hrvWvVlfEnergy" to { it.hrvWvVlfEnergy },
-    "hrvWvVlfCv" to { it.hrvWvVlfCv },
-    "hrvWvLfEnergy" to { it.hrvWvLfEnergy },
-    "hrvWvLfCv" to { it.hrvWvLfCv },
-    "hrvWvHfEnergy" to { it.hrvWvHfEnergy },
-    "hrvWvHfCv" to { it.hrvWvHfCv },
-    "hrvWvLfhfLogMedian" to { it.hrvWvLfhfLogMedian },
-    "hrvWvLfhfLogStd" to { it.hrvWvLfhfLogStd },
-    "hrvWvLfhfLogDrift" to { it.hrvWvLfhfLogDrift },
-    "hrvRespRateMean" to { it.hrvRespRateMean },
-    "hrvRespRateStdMs" to { it.hrvRespRateStdMs },
-    "hrvBeatCoverage" to { it.hrvBeatCoverage },
-)
+private val HRV: Map<String, (SleepEpochFeature) -> Double?> =
+    HrvValues.COLUMNS.withIndex().associate { (i, column) -> column to { epoch: SleepEpochFeature -> epoch.hrv?.asList()?.get(i) } }
 
 /** Every feature name this app can compute; the asset's order picks from these. */
 internal val FEATURE_READERS: Set<String> = BASE.keys + HRV.keys

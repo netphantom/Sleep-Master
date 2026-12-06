@@ -41,6 +41,29 @@ object EssensorCoreBridge {
      */
     @JvmStatic external fun nativeComputeHrv(handle: Long, epochEndMs: Long): DoubleArray
 
+    /** The core's HRV field names (snake_case), in [HrvValues] order. */
+    @JvmStatic external fun nativeHrvFieldNames(): Array<String>
+
+    /** EsCoreConfig, in [CoreConfig] order. */
+    @JvmStatic external fun nativeCoreConfig(): DoubleArray
+
+    /** The core constants the app also uses (es_core_config). */
+    data class CoreConfig(
+        val windowSeconds: Double,
+        val recomputeIntervalMs: Double,
+        val heartMinLagS: Double,
+        val heartMaxLagS: Double,
+        val respMinLagS: Double,
+        val respMaxLagS: Double,
+        val minConfidenceForReliable: Double,
+        val hrvWindowSeconds: Double,
+        val epochSeconds: Double,
+    )
+
+    fun coreConfig(): CoreConfig = nativeCoreConfig().let { c ->
+        CoreConfig(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8])
+    }
+
     fun create(): Long = nativeCreate()
 
     fun destroy(handle: Long) = nativeDestroy(handle)
@@ -85,52 +108,17 @@ data class CoreReading(
 
 /**
  * Kotlin mirror of EsHrvFeatures. [available] false means "unusable
- * window": the other fields are 0.0 and must not be read as measurements,
+ * window": the values are 0.0 and must not be read as measurements,
  * which is why they become NULL in [SleepEpochFeature].
  */
-data class HrvFeatures(
-    val available: Boolean,
-    val hrMean: Double,
-    val hrStd: Double,
-    val sdnnMs: Double,
-    val rmssdMs: Double,
-    val pnn50: Double,
-    val ibiP10Ms: Double,
-    val ibiP90Ms: Double,
-    val ibiRangeMs: Double,
-    val wvVlfEnergy: Double,
-    val wvVlfCv: Double,
-    val wvLfEnergy: Double,
-    val wvLfCv: Double,
-    val wvHfEnergy: Double,
-    val wvHfCv: Double,
-    val wvLfhfLogMedian: Double,
-    val wvLfhfLogStd: Double,
-    val wvLfhfLogDrift: Double,
-    val respRateMean: Double,
-    val respRateStdMs: Double,
-    val beatCoverage: Double,
-) {
+data class HrvFeatures(val available: Boolean, val values: HrvValues) {
     companion object {
-        val UNAVAILABLE = HrvFeatures(
-            available = false, hrMean = 0.0, hrStd = 0.0, sdnnMs = 0.0, rmssdMs = 0.0, pnn50 = 0.0,
-            ibiP10Ms = 0.0, ibiP90Ms = 0.0, ibiRangeMs = 0.0, wvVlfEnergy = 0.0, wvVlfCv = 0.0,
-            wvLfEnergy = 0.0, wvLfCv = 0.0, wvHfEnergy = 0.0, wvHfCv = 0.0, wvLfhfLogMedian = 0.0,
-            wvLfhfLogStd = 0.0, wvLfhfLogDrift = 0.0, respRateMean = 0.0, respRateStdMs = 0.0,
-            beatCoverage = 0.0,
-        )
+        val UNAVAILABLE = HrvFeatures(available = false, values = HrvValues.ZERO)
 
+        /** [available] (0/1) followed by the values, as nativeComputeHrv returns them. */
         fun fromArray(values: DoubleArray): HrvFeatures {
-            if (values.size < 21) return UNAVAILABLE
-            return HrvFeatures(
-                available = values[0] != 0.0, hrMean = values[1], hrStd = values[2], sdnnMs = values[3],
-                rmssdMs = values[4], pnn50 = values[5], ibiP10Ms = values[6], ibiP90Ms = values[7],
-                ibiRangeMs = values[8], wvVlfEnergy = values[9], wvVlfCv = values[10],
-                wvLfEnergy = values[11], wvLfCv = values[12], wvHfEnergy = values[13],
-                wvHfCv = values[14], wvLfhfLogMedian = values[15], wvLfhfLogStd = values[16],
-                wvLfhfLogDrift = values[17], respRateMean = values[18], respRateStdMs = values[19],
-                beatCoverage = values[20],
-            )
+            if (values.size != 1 + HrvValues.COLUMNS.size) return UNAVAILABLE
+            return HrvFeatures(values[0] != 0.0, HrvValues.fromList(values.drop(1)))
         }
     }
 }

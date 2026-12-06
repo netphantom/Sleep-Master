@@ -1,5 +1,6 @@
 package com.essensor.capture
 
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -35,24 +36,6 @@ data class SleepEpochFeature(
      * other columns NULL is the normal state, not an error.
      */
     val hrvAvailable: Boolean = false,
-    val hrvHrMean: Double? = null,
-    val hrvHrStd: Double? = null,
-    val hrvSdnnMs: Double? = null,
-    val hrvRmssdMs: Double? = null,
-    val hrvPnn50: Double? = null,
-    val hrvIbiP10Ms: Double? = null,
-    val hrvIbiP90Ms: Double? = null,
-    val hrvIbiRangeMs: Double? = null,
-    val hrvWvVlfEnergy: Double? = null,
-    val hrvWvVlfCv: Double? = null,
-    val hrvWvLfEnergy: Double? = null,
-    val hrvWvLfCv: Double? = null,
-    val hrvWvHfEnergy: Double? = null,
-    val hrvWvHfCv: Double? = null,
-    val hrvWvLfhfLogMedian: Double? = null,
-    val hrvWvLfhfLogStd: Double? = null,
-    val hrvWvLfhfLogDrift: Double? = null,
-    val hrvRespRateMean: Double? = null,
-    val hrvRespRateStdMs: Double? = null,
-    val hrvBeatCoverage: Double? = null,
+    /** The 20 hrv* columns, null together. */
+    @Embedded val hrv: HrvValues? = null,
 )

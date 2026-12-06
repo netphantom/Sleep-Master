@@ -87,17 +87,40 @@ Java_com_essensor_capture_EssensorCoreBridge_nativeComputeHrv(JNIEnv* env, jclas
     EsHrvFeatures hrv;
     es_core_compute_hrv(handle_from_jlong(handle), static_cast<uint64_t>(epoch_end_ms), &hrv);
 
-    // Same order as EsHrvFeatures and HrvFeatures.fromArray().
-    const double out[21] = {
-        static_cast<double>(hrv.available), hrv.hr_mean, hrv.hr_std, hrv.sdnn_ms, hrv.rmssd_ms,
-        hrv.pnn50, hrv.ibi_p10_ms, hrv.ibi_p90_ms, hrv.ibi_range_ms,
-        hrv.wv_vlf_energy, hrv.wv_vlf_cv, hrv.wv_lf_energy, hrv.wv_lf_cv,
-        hrv.wv_hf_energy, hrv.wv_hf_cv, hrv.wv_lfhf_log_median, hrv.wv_lfhf_log_std,
-        hrv.wv_lfhf_log_drift, hrv.resp_rate_mean, hrv.resp_rate_std_ms, hrv.beat_coverage,
-    };
+    // available, then the values in ES_HRV_FIELDS order (HrvFeatures.fromArray).
+#define ES_HRV_ARRAY_VALUE(name) hrv.name,
+    const double out[1 + ES_HRV_FIELD_COUNT] = {
+        static_cast<double>(hrv.available), ES_HRV_FIELDS(ES_HRV_ARRAY_VALUE)};
+#undef ES_HRV_ARRAY_VALUE
 
-    jdoubleArray result = env->NewDoubleArray(21);
-    env->SetDoubleArrayRegion(result, 0, 21, out);
+    jdoubleArray result = env->NewDoubleArray(1 + ES_HRV_FIELD_COUNT);
+    env->SetDoubleArrayRegion(result, 0, 1 + ES_HRV_FIELD_COUNT, out);
+    return result;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_essensor_capture_EssensorCoreBridge_nativeHrvFieldNames(JNIEnv* env, jclass /*clazz*/) {
+    const int count = es_hrv_field_count();
+    jobjectArray names = env->NewObjectArray(count, env->FindClass("java/lang/String"), nullptr);
+    for (int i = 0; i < count; ++i) {
+        jstring name = env->NewStringUTF(es_hrv_field_name(i));
+        env->SetObjectArrayElement(names, i, name);
+        env->DeleteLocalRef(name);
+    }
+    return names;
+}
+
+JNIEXPORT jdoubleArray JNICALL
+Java_com_essensor_capture_EssensorCoreBridge_nativeCoreConfig(JNIEnv* env, jclass /*clazz*/) {
+    EsCoreConfig c;
+    es_core_config(&c);
+    // Same order as EssensorCoreBridge.CoreConfig.
+    const double out[] = {c.window_seconds, c.recompute_interval_ms, c.heart_min_lag_s, c.heart_max_lag_s,
+                          c.resp_min_lag_s, c.resp_max_lag_s, c.min_confidence_for_reliable,
+                          c.hrv_window_seconds, c.epoch_seconds};
+    const jsize n = sizeof(out) / sizeof(out[0]);
+    jdoubleArray result = env->NewDoubleArray(n);
+    env->SetDoubleArrayRegion(result, 0, n, out);
     return result;
 }
 

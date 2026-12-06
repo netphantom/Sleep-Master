@@ -99,18 +99,18 @@ class SleepEpochFeatureAggregatorTest {
                 respRateVariabilityMs = 300.0, movementIntensity = 1.0, timestampMs = 1000L,
             ),
         )
-        val hrv = HrvFeatures(
-            available = true, hrMean = 61.0, hrStd = 2.0, sdnnMs = 45.0, rmssdMs = 38.0,
+        val hrv = HrvFeatures(available = true, values = HrvValues(
+            hrMean = 61.0, hrStd = 2.0, sdnnMs = 45.0, rmssdMs = 38.0,
             pnn50 = 0.1, ibiP10Ms = 900.0, ibiP90Ms = 1100.0, ibiRangeMs = 200.0,
             wvVlfEnergy = 0.2, wvVlfCv = 0.4, wvLfEnergy = 0.5, wvLfCv = 0.8,
             wvHfEnergy = 0.3, wvHfCv = 1.1, wvLfhfLogMedian = 0.5, wvLfhfLogStd = 0.2,
             wvLfhfLogDrift = 0.05, respRateMean = 14.2, respRateStdMs = 310.0, beatCoverage = 0.93,
-        )
+        ))
 
         val feature = SleepEpochFeatureAggregator.aggregate(1000L, readings, hrv)!!
 
-        assertEquals(61.0, feature.hrvHrMean!!, 1e-9)
-        assertEquals(0.93, feature.hrvBeatCoverage!!, 1e-9)
+        assertEquals(hrv.values, feature.hrv)
+        assertEquals(61.0, feature.hrv!!.hrMean, 1e-9)
         assertEquals(true, feature.hrvAvailable)
         assertEquals(60.0, feature.heartRateBpmMean, 1e-9)
     }
@@ -128,7 +128,7 @@ class SleepEpochFeatureAggregatorTest {
         val feature = SleepEpochFeatureAggregator.aggregate(1000L, readings, HrvFeatures.UNAVAILABLE)!!
 
         assertEquals(false, feature.hrvAvailable)
-        assertNull(feature.hrvHrMean)
+        assertNull(feature.hrv)
         // The original 8 columns stay filled even without HRV: the 2-state
         // hypnogram of old sessions relies on them.
         assertEquals(60.0, feature.heartRateBpmMean, 1e-9)
@@ -141,9 +141,9 @@ class SleepEpochFeatureAggregatorTest {
         val hrv = HrvFeatures.fromArray(values)
 
         assertEquals(true, hrv.available)
-        assertEquals(1.0, hrv.hrMean, 1e-9)
-        assertEquals(9.0, hrv.wvVlfEnergy, 1e-9)
-        assertEquals(20.0, hrv.beatCoverage, 1e-9)
+        assertEquals(1.0, hrv.values.hrMean, 1e-9)
+        assertEquals(9.0, hrv.values.wvVlfEnergy, 1e-9)
+        assertEquals(20.0, hrv.values.beatCoverage, 1e-9)
         assertEquals(false, HrvFeatures.fromArray(DoubleArray(3)).available)
     }
 }

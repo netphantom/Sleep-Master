@@ -1,5 +1,6 @@
 package com.essensor.capture.staging
 
+import com.essensor.capture.HrvValues
 import com.essensor.capture.SleepEpochFeature
 import java.io.File
 
@@ -26,26 +27,16 @@ fun epoch(startMs: Long, hrv: Boolean = true, hr: Double = 60.0) = SleepEpochFea
     movementIntensityPeak = 0.5,
     subSampleCount = 6,
     hrvAvailable = hrv,
-    hrvHrMean = if (hrv) hr + 1000 else null,
-    hrvHrStd = if (hrv) 2.0 else null,
-    hrvSdnnMs = if (hrv) 50.0 else null,
-    hrvRmssdMs = if (hrv) 40.0 else null,
-    hrvPnn50 = if (hrv) 0.2 else null,
-    hrvIbiP10Ms = if (hrv) 900.0 else null,
-    hrvIbiP90Ms = if (hrv) 1100.0 else null,
-    hrvIbiRangeMs = if (hrv) 300.0 else null,
-    hrvWvVlfEnergy = if (hrv) 1.0 else null,
-    hrvWvVlfCv = if (hrv) 0.5 else null,
-    hrvWvLfEnergy = if (hrv) 1.0 else null,
-    hrvWvLfCv = if (hrv) 0.5 else null,
-    hrvWvHfEnergy = if (hrv) 1.0 else null,
-    hrvWvHfCv = if (hrv) 0.5 else null,
-    hrvWvLfhfLogMedian = if (hrv) 0.1 else null,
-    hrvWvLfhfLogStd = if (hrv) 0.2 else null,
-    hrvWvLfhfLogDrift = if (hrv) 0.0 else null,
-    hrvRespRateMean = if (hrv) 14.0 else null,
-    hrvRespRateStdMs = if (hrv) 200.0 else null,
-    hrvBeatCoverage = if (hrv) 0.9 else null,
+    hrv = if (hrv) {
+        HrvValues(
+            hrMean = hr + 1000, hrStd = 2.0, sdnnMs = 50.0, rmssdMs = 40.0, pnn50 = 0.2,
+            ibiP10Ms = 900.0, ibiP90Ms = 1100.0, ibiRangeMs = 300.0, wvVlfEnergy = 1.0, wvVlfCv = 0.5,
+            wvLfEnergy = 1.0, wvLfCv = 0.5, wvHfEnergy = 1.0, wvHfCv = 0.5, wvLfhfLogMedian = 0.1,
+            wvLfhfLogStd = 0.2, wvLfhfLogDrift = 0.0, respRateMean = 14.0, respRateStdMs = 200.0, beatCoverage = 0.9,
+        )
+    } else {
+        null
+    },
 )
 
 /** n contiguous 30 s epochs from startMs, hr = index (so each row is recognizable). */

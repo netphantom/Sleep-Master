@@ -1,5 +1,6 @@
 package com.essensor.capture.staging
 
+import com.essensor.capture.HrvValues
 import com.essensor.capture.SleepEpochFeature
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -34,26 +35,9 @@ class StageSequenceBuilderFixtureTest {
                 // through the normalized vector, so it is compared after rounding.
                 subSampleCount = r.getDouble("subSampleCount").toInt(),
                 hrvAvailable = r.getDouble("hrvAvailable") == 1.0,
-                hrvHrMean = r.nullable("hrvHrMean"),
-                hrvHrStd = r.nullable("hrvHrStd"),
-                hrvSdnnMs = r.nullable("hrvSdnnMs"),
-                hrvRmssdMs = r.nullable("hrvRmssdMs"),
-                hrvPnn50 = r.nullable("hrvPnn50"),
-                hrvIbiP10Ms = r.nullable("hrvIbiP10Ms"),
-                hrvIbiP90Ms = r.nullable("hrvIbiP90Ms"),
-                hrvIbiRangeMs = r.nullable("hrvIbiRangeMs"),
-                hrvWvVlfEnergy = r.nullable("hrvWvVlfEnergy"),
-                hrvWvVlfCv = r.nullable("hrvWvVlfCv"),
-                hrvWvLfEnergy = r.nullable("hrvWvLfEnergy"),
-                hrvWvLfCv = r.nullable("hrvWvLfCv"),
-                hrvWvHfEnergy = r.nullable("hrvWvHfEnergy"),
-                hrvWvHfCv = r.nullable("hrvWvHfCv"),
-                hrvWvLfhfLogMedian = r.nullable("hrvWvLfhfLogMedian"),
-                hrvWvLfhfLogStd = r.nullable("hrvWvLfhfLogStd"),
-                hrvWvLfhfLogDrift = r.nullable("hrvWvLfhfLogDrift"),
-                hrvRespRateMean = r.nullable("hrvRespRateMean"),
-                hrvRespRateStdMs = r.nullable("hrvRespRateStdMs"),
-                hrvBeatCoverage = r.nullable("hrvBeatCoverage"),
+                hrv = HrvValues.COLUMNS.map { r.nullable(it) }
+                    .takeIf { values -> values.all { it != null } }
+                    ?.let { values -> HrvValues.fromList(values.map { it!! }) },
             )
         }
         val order = fixture.getJSONArray("feature_order").let { a -> (0 until a.length()).map { a.getString(it) } }
