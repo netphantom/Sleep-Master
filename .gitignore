@@ -1,0 +1,63 @@
+# Build outputs
+build/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Gradle
+.gradle/
+gradle-app.setting
+!gradle-wrapper.jar
+!gradle-wrapper.properties
+
+# Local config (machine-specific SDK/NDK paths, never shared)
+local.properties
+
+# Kotlin / IDE
+.kotlin/
+.idea/
+*.iml
+.DS_Store
+
+# CMake (core/ and app native build)
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+build-shared/
+
+# Android Studio native build cache (app/app/.cxx) and legacy equivalent
+.cxx/
+.externalNativeBuild/
+
+# Android Studio profiler/misc
+captures/
+.navigation/
+*.hprof
+
+# Misc OS/editor noise
+*.log
+Thumbs.db
+
+# Signing (never commit real keys; debug keystore is regenerated automatically)
+*.jks
+*.keystore
+!debug.keystore
+
+# Subagent-driven-development scratch workspace (ledgers, briefs, review packages)
+.superpowers/
+
+# ml/ (uv-managed Python project) — uv.lock IS committed
+ml/.venv/
+ml/artifacts/
+__pycache__/
+*.pyc
+
+# Private: development notes, audits, plans and data derived from licensed
+# datasets (MESA/NSRR). Kept locally, never published.
+private/
+# Written by ml/ from a real MESA night (NSRR terms): not redistributable.
+app/app/src/androidTest/assets/sleepstage/golden.json
+
+# Local assistant settings
+.claude/

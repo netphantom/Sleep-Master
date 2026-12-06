@@ -1,0 +1,106 @@
+apply plugin: 'com.android.application'
+apply plugin: 'kotlin-android'
+apply plugin: 'com.google.devtools.ksp'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+
+android {
+    namespace 'com.essensor.capture'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.essensor.capture"
+        minSdk 28
+        targetSdk 36
+        versionCode 1
+        versionName "1.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
+        externalNativeBuild {
+            cmake {
+                // No cppFlags needed; SleepMaster/core's own CMakeLists.txt
+                // already sets C++17 and has zero external dependencies.
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    buildFeatures {
+        compose true
+    }
+
+    sourceSets {
+        androidTest.assets.srcDirs += files("$projectDir/schemas".toString())
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+        coreLibraryDesugaringEnabled true
+    }
+
+    kotlinOptions {
+        jvmTarget = "1.8"
+    }
+
+    externalNativeBuild {
+        cmake {
+            // Points at the JNI bridge, which in turn add_subdirectory()s
+            // SleepMaster/core (../../../../../core relative to this
+            // file) -- the same target verified by 17 host tests, not a
+            // copy. No `version` pinned here on purpose: this project was
+            // never opened in Android Studio in the environment it was
+            // written in (no NDK available there), so we don't know
+            // which CMake/NDK versions are already installed on the
+            // machine that will actually build it. Android Studio will
+            // prompt to install a compatible NDK/CMake automatically the
+            // first time this is opened; if it instead errors asking for
+            // a specific version, add e.g. `version "3.22.1"` here to
+            // match what the SDK Manager offers.
+            path "src/main/cpp/CMakeLists.txt"
+        }
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+dependencies {
+    implementation platform('androidx.compose:compose-bom:2025.05.01')
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-extended'
+    implementation 'ai.asleep:compose-wheelpicker:0.1.0'
+    implementation 'com.patrykandpatrick.vico:compose:2.1.4'
+    implementation 'com.patrykandpatrick.vico:compose-m3:2.1.4'
+    implementation 'androidx.activity:activity-compose:1.9.3'
+    implementation 'androidx.navigation:navigation-compose:2.8.5'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose-android:2.8.7'
+
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'androidx.core:core-ktx:1.15.0'
+    implementation 'com.google.android.material:material:1.10.0'
+    implementation 'androidx.room:room-runtime:2.7.0'
+    implementation 'androidx.room:room-ktx:2.7.0'
+    ksp 'androidx.room:room-compiler:2.7.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1'
+    // On-device sleep stage model; 1.x keeps the classic Interpreter API.
+    implementation 'com.google.ai.edge.litert:litert:1.4.2'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2'
+    // Android's org.json is a stub on the JVM; the real one parses the model's sidecar in unit tests.
+    testImplementation 'org.json:json:20240303'
+
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
+
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4:1.7.7'
+    androidTestImplementation 'androidx.test.ext:junit:1.3.0'
+    androidTestImplementation 'androidx.test.espresso:espresso-core:3.7.0'
+    androidTestImplementation 'androidx.test:rules:1.7.0'
+    androidTestImplementation 'androidx.room:room-testing:2.7.0'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest:1.7.7'
+}

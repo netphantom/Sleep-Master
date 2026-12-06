@@ -1,0 +1,310 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 5,
+    "identityHash": "6d04877d2a26838f6a3edad49c9c851e",
+    "entities": [
+      {
+        "tableName": "sleep_readings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`timestampMs` INTEGER NOT NULL, `heartRateBpm` REAL NOT NULL, `heartRateReliable` INTEGER NOT NULL, `respRateBpm` REAL NOT NULL, `respRateReliable` INTEGER NOT NULL, `movementActive` INTEGER NOT NULL, PRIMARY KEY(`timestampMs`))",
+        "fields": [
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestampMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "heartRateBpm",
+            "columnName": "heartRateBpm",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "heartRateReliable",
+            "columnName": "heartRateReliable",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "respRateBpm",
+            "columnName": "respRateBpm",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "respRateReliable",
+            "columnName": "respRateReliable",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "movementActive",
+            "columnName": "movementActive",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "timestampMs"
+          ]
+        }
+      },
+      {
+        "tableName": "sleep_sessions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `startMs` INTEGER NOT NULL, `endMs` INTEGER)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startMs",
+            "columnName": "startMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endMs",
+            "columnName": "endMs",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "pre_sleep_notes",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`epochDay` INTEGER NOT NULL, `caffeine` INTEGER NOT NULL, `alcohol` INTEGER NOT NULL, `exercise` INTEGER NOT NULL, `screenTime` INTEGER NOT NULL, `stress` INTEGER NOT NULL, PRIMARY KEY(`epochDay`))",
+        "fields": [
+          {
+            "fieldPath": "epochDay",
+            "columnName": "epochDay",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "caffeine",
+            "columnName": "caffeine",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "alcohol",
+            "columnName": "alcohol",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "exercise",
+            "columnName": "exercise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "screenTime",
+            "columnName": "screenTime",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stress",
+            "columnName": "stress",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "epochDay"
+          ]
+        }
+      },
+      {
+        "tableName": "sleep_epoch_features",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`epochStartMs` INTEGER NOT NULL, `heartRateBpmMean` REAL NOT NULL, `heartRateVariabilityMsMean` REAL NOT NULL, `heartRateReliableFraction` REAL NOT NULL, `respRateBpmMean` REAL NOT NULL, `respRateVariabilityMsMean` REAL NOT NULL, `respRateReliableFraction` REAL NOT NULL, `movementIntensityPeak` REAL NOT NULL, `subSampleCount` INTEGER NOT NULL, `hrvAvailable` INTEGER NOT NULL, `hrvHrMean` REAL, `hrvHrStd` REAL, `hrvSdnnMs` REAL, `hrvRmssdMs` REAL, `hrvPnn50` REAL, `hrvIbiP10Ms` REAL, `hrvIbiP90Ms` REAL, `hrvIbiRangeMs` REAL, `hrvWvVlfEnergy` REAL, `hrvWvVlfCv` REAL, `hrvWvLfEnergy` REAL, `hrvWvLfCv` REAL, `hrvWvHfEnergy` REAL, `hrvWvHfCv` REAL, `hrvWvLfhfLogMedian` REAL, `hrvWvLfhfLogStd` REAL, `hrvWvLfhfLogDrift` REAL, `hrvRespRateMean` REAL, `hrvRespRateStdMs` REAL, `hrvBeatCoverage` REAL, PRIMARY KEY(`epochStartMs`))",
+        "fields": [
+          {
+            "fieldPath": "epochStartMs",
+            "columnName": "epochStartMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "heartRateBpmMean",
+            "columnName": "heartRateBpmMean",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "heartRateVariabilityMsMean",
+            "columnName": "heartRateVariabilityMsMean",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "heartRateReliableFraction",
+            "columnName": "heartRateReliableFraction",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "respRateBpmMean",
+            "columnName": "respRateBpmMean",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "respRateVariabilityMsMean",
+            "columnName": "respRateVariabilityMsMean",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "respRateReliableFraction",
+            "columnName": "respRateReliableFraction",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "movementIntensityPeak",
+            "columnName": "movementIntensityPeak",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "subSampleCount",
+            "columnName": "subSampleCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrvAvailable",
+            "columnName": "hrvAvailable",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrvHrMean",
+            "columnName": "hrvHrMean",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvHrStd",
+            "columnName": "hrvHrStd",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvSdnnMs",
+            "columnName": "hrvSdnnMs",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvRmssdMs",
+            "columnName": "hrvRmssdMs",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvPnn50",
+            "columnName": "hrvPnn50",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvIbiP10Ms",
+            "columnName": "hrvIbiP10Ms",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvIbiP90Ms",
+            "columnName": "hrvIbiP90Ms",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvIbiRangeMs",
+            "columnName": "hrvIbiRangeMs",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvWvVlfEnergy",
+            "columnName": "hrvWvVlfEnergy",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvWvVlfCv",
+            "columnName": "hrvWvVlfCv",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvWvLfEnergy",
+            "columnName": "hrvWvLfEnergy",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvWvLfCv",
+            "columnName": "hrvWvLfCv",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvWvHfEnergy",
+            "columnName": "hrvWvHfEnergy",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvWvHfCv",
+            "columnName": "hrvWvHfCv",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvWvLfhfLogMedian",
+            "columnName": "hrvWvLfhfLogMedian",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvWvLfhfLogStd",
+            "columnName": "hrvWvLfhfLogStd",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvWvLfhfLogDrift",
+            "columnName": "hrvWvLfhfLogDrift",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvRespRateMean",
+            "columnName": "hrvRespRateMean",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvRespRateStdMs",
+            "columnName": "hrvRespRateStdMs",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvBeatCoverage",
+            "columnName": "hrvBeatCoverage",
+            "affinity": "REAL"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "epochStartMs"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '6d04877d2a26838f6a3edad49c9c851e')"
+    ]
+  }
+}

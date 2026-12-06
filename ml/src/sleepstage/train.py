@@ -1,0 +1,432 @@
+"""Training loop for the sleep-stage GRU, plus the CLI that builds the
+whole dataset from a local MESA download, trains, evaluates on a held-out
+subject split and exports the TFLite artifacts.
+
+TensorFlow is imported inside the functions that use it, not here: feature
+extraction runs in spawned worker processes that import this module, and each
+of them would otherwise load TensorFlow for nothing."""
+
+from __future__ import annotations
+
+import argparse
+import multiprocessing
+import os
+from concurrent.futures import ProcessPoolExecutor
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from sleepstage.actigraphy import movement_flags_for_subject
+from sleepstage.dataset import (
+    EPOCH_FEATURE_COLUMNS,
+    apply_normalization,
+    build_sequences,
+    constant_features,
+    fit_normalization,
+    split_subjects,
+)
+from sleepstage.evaluate import evaluate
+from sleepstage.features import (
+    HRV_WINDOW_CENTRE_OFFSET_EPOCHS,
+    extract_epoch_features,
+    shift_to_centred_window,
+)
+from sleepstage.labels import SleepClass, map_to_four_class, parse_profusion_xml
+from sleepstage.noise_injection import NoiseProfile, calibrate_from_fixtures
+
+# ml/src/sleepstage/train.py -> the research/ sibling of SleepMaster/
+_RESEARCH_DIR = Path(__file__).resolve().parents[4] / "research"
+DEFAULT_DATASET_DIR = _RESEARCH_DIR / "mesa-dataset"
+DEFAULT_FIXTURES_DIR = _RESEARCH_DIR / "core-test-fixtures"
+# How far the EDF's epoch count may differ from the scored epoch count before
+# the subject is treated as misaligned rather than merely trimmed.
+EPOCH_COUNT_TOLERANCE = 2
+# Epochs of a real night written to golden.json for the on-device parity test.
+GOLDEN_EPOCHS = 30
+# Largest step-vs-sequence probability difference an export may ship with.
+STEP_PARITY_TOLERANCE = 1e-4
+
+
+CLASS_WEIGHT_MODES = ("none", "sqrt", "balanced")
+
+
+def sample_weights(
+    y: np.ndarray, lengths: list[int], n_classes: int = 4, mode: str = "sqrt"
+) -> np.ndarray | None:
+    """Per-timestep weights for the loss. Padded timesteps get 0.0, so padding
+    cannot re-enter the loss through the weights after Masking removed it.
+
+    The mode is a real trade-off, measured on the 139-subject MESA set with
+    the device's own features: "none" gives Cohen's kappa 0.458 but REM F1
+    0.053 (good agreement, useless hypnogram), "balanced" gives kappa 0.320
+    with balanced accuracy 0.540, and "sqrt" -- the square root of the
+    balanced weights -- sits between them. Spec section 8 asks for class
+    weights because Deep and REM are a small minority; it does not ask to pay
+    0.14 of kappa for them, hence the choice is explicit."""
+    if mode not in CLASS_WEIGHT_MODES:
+        raise ValueError(f"unknown class-weight mode {mode!r}, expected one of {CLASS_WEIGHT_MODES}")
+    if mode == "none":
+        return None
+
+    mask = np.zeros(y.shape, dtype=np.float64)
+    for row, length in enumerate(lengths):
+        mask[row, :length] = 1.0
+
+    weights = np.zeros(y.shape, dtype=np.float64)
+    real = mask > 0.0
+    counts = np.array([float(((y == c) & real).sum()) for c in range(n_classes)])
+    present = counts > 0.0
+    balanced = np.zeros(n_classes, dtype=np.float64)
+    balanced[present] = counts[present].sum() / (present.sum() * counts[present])
+    if mode == "sqrt":
+        balanced = np.sqrt(balanced)
+    for c in range(n_classes):
+        weights[(y == c) & real] = balanced[c]
+    return weights
+
+
+def train_model(
+    X_train: np.ndarray,
+    y_train: np.ndarray,
+    X_val: np.ndarray,
+    y_val: np.ndarray,
+    n_classes: int = 4,
+    epochs: int = 20,
+    hidden_units: int = 64,
+    train_sample_weight: np.ndarray | None = None,
+    val_sample_weight: np.ndarray | None = None,
+) -> tf.keras.Model:
+    import tensorflow as tf
+
+    from sleepstage.model import build_model
+
+    model = build_model(n_features=X_train.shape[-1], n_classes=n_classes, hidden_units=hidden_units)
+    model.compile(
+        optimizer="adam",
+        loss=tf.keras.losses.SparseCategoricalCrossentropy(),
+        metrics=["sparse_categorical_accuracy"],
+    )
+    model.fit(
+        X_train,
+        y_train,
+        sample_weight=train_sample_weight,
+        validation_data=(X_val, y_val) if val_sample_weight is None else (X_val, y_val, val_sample_weight),
+        epochs=epochs,
+        callbacks=[tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=5, restore_best_weights=True)],
+        verbose=2,
+    )
+    return model
+
+
+@dataclass(frozen=True)
+class SubjectPaths:
+    subject_id: str
+    edf: Path
+    annotation: Path
+
+
+def collect_subjects(dataset_dir: Path) -> list[SubjectPaths]:
+    """Every subject with an EDF, a Profusion staging file and actigraphy --
+    the three inputs a training row needs. Subjects missing any of them are
+    simply not in the list (MESA has more EDFs than actigraphy files)."""
+    dataset_dir = Path(dataset_dir)
+    edf_dir = dataset_dir / "polysomnography" / "edfs"
+    annotation_dir = dataset_dir / "polysomnography" / "annotations-events-profusion"
+    subjects = []
+    for edf in sorted(edf_dir.glob("*.edf")):
+        annotation = annotation_dir / f"{edf.stem}-profusion.xml"
+        if annotation.exists() and (dataset_dir / "actigraphy" / f"{edf.stem}.csv").exists():
+            subjects.append(SubjectPaths(subject_id=edf.stem, edf=edf, annotation=annotation))
+    return subjects
+
+
+def labels_frame(annotation_path: Path) -> tuple[pd.DataFrame, int]:
+    """Epoch -> 4-class label, dropping the codes map_to_four_class rejects
+    (9 = unscored in the real files), and how many epochs the file holds
+    before that: the count to check the recording's length against."""
+    rows = []
+    staging = list(parse_profusion_xml(annotation_path.read_text(encoding="utf-8", errors="replace")))
+    for epoch_index, raw_code in staging:
+        sleep_class = map_to_four_class(raw_code)
+        if sleep_class is not None:
+            rows.append({"epoch_index": epoch_index, "label": int(sleep_class)})
+    return pd.DataFrame(rows, columns=["epoch_index", "label"]), len(staging)
+
+
+def build_subject_frame(
+    subject: SubjectPaths, dataset_dir: Path, noise_profile: NoiseProfile | None, seed: int
+) -> pd.DataFrame:
+    """One subject-night of labelled feature rows. Raises OSError/ValueError
+    for an unreadable or channel-less recording; the caller decides to skip."""
+    features = extract_epoch_features(
+        subject.edf,
+        epoch_seconds=30,
+        noise_profile=noise_profile,
+        rng=np.random.default_rng(seed),
+        movement_flags=movement_flags_for_subject(dataset_dir, subject.subject_id),
+    )
+    labels, epochs_in_file = labels_frame(subject.annotation)
+    # An inner join would quietly absorb a disagreement between how many
+    # epochs the recording holds and how many were scored; past a couple of
+    # epochs that is a sign the two files are not aligned at all, and a
+    # misaligned subject teaches the model wrong labels without ever failing.
+    # Compared with every epoch of the staging file, unscored ones included:
+    # those are real epochs, only without a label.
+    if abs(len(features) - epochs_in_file) > EPOCH_COUNT_TOLERANCE:
+        raise ValueError(
+            f"{len(features)} feature epochs against {epochs_in_file} staged epochs "
+            f"(tolerance {EPOCH_COUNT_TOLERANCE}): refusing to align them"
+        )
+    # The device's HRV window ends at the current epoch; the model learns the
+    # centred version, so the HRV columns move back by the centre offset and
+    # the last epochs of the night, which have none, drop out of training.
+    centred = shift_to_centred_window(features)
+    # An epoch whose window was not usable has no HRV and, in production, no
+    # stage: training on its zeros would teach the model an input the device
+    # never feeds it (spec, error handling).
+    centred = centred[centred["hrvAvailable"] == 1.0]
+    merged = centred.merge(labels, on="epoch_index", how="inner")
+    merged.insert(0, "subject_id", subject.subject_id)
+    return merged
+
+
+def _extract_subject(
+    job: tuple[SubjectPaths, Path, NoiseProfile | None, int],
+) -> tuple[str, pd.DataFrame | None, str | None]:
+    """One extraction job, run in a worker process: the frame, or why the
+    subject was skipped, so the parent reports it exactly as before."""
+    subject, dataset_dir, noise_profile, seed = job
+    try:
+        return subject.subject_id, build_subject_frame(subject, dataset_dir, noise_profile, seed), None
+    except (OSError, ValueError) as exc:
+        return subject.subject_id, None, f"{type(exc).__name__}: {exc}"
+
+
+def extract_subject_frames(
+    subjects: list[SubjectPaths], dataset_dir: Path, noise_profile: NoiseProfile | None, seed: int, workers: int
+):
+    """Yields (subject_id, frame or None, error or None) in subject order. Each
+    subject keeps its own noise seed (seed + its index), so the result does not
+    depend on how many workers ran it. Workers are spawned, not forked: by the
+    time this runs the parent may hold TensorFlow's threads, and fork copies
+    their locks."""
+    jobs = [(subject, dataset_dir, noise_profile, seed + index) for index, subject in enumerate(subjects)]
+    if workers <= 1:
+        yield from map(_extract_subject, jobs)
+        return
+    with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+        yield from pool.map(_extract_subject, jobs)
+
+
+def _flatten_without_padding(y: np.ndarray, lengths: list[int]) -> np.ndarray:
+    """build_sequences() zero-pads short nights, and a padded label reads as
+    WAKE -- including it would silently inflate every metric, so the real
+    length of each subject-night is what gets scored."""
+    return np.concatenate([row[:length] for row, length in zip(y, lengths)])
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Build the MESA training set, train the sleep-stage GRU, evaluate and export it.")
+    parser.add_argument("--dataset-dir", type=Path, default=DEFAULT_DATASET_DIR)
+    parser.add_argument("--fixtures-dir", type=Path, default=DEFAULT_FIXTURES_DIR)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--epochs", type=int, default=20)
+    parser.add_argument("--hidden-units", type=int, default=64)
+    parser.add_argument("--limit", type=int, default=0, help="use at most N subjects (0 = all)")
+    parser.add_argument("--seed", type=int, default=20260807)
+    parser.add_argument("--no-noise", action="store_true", help="skip the calibrated hardware-noise injection")
+    parser.add_argument(
+        "--class-weight",
+        choices=CLASS_WEIGHT_MODES,
+        default="sqrt",
+        help="how hard to balance the loss: none maximises Cohen's kappa but barely predicts REM, "
+        "balanced maximises balanced accuracy, sqrt is in between (default)",
+    )
+    parser.add_argument(
+        "--cache-path",
+        type=Path,
+        default=None,
+        help="CSV file to read the extracted feature/label frame from, or write it to on the first run "
+        "(extraction over the real dataset costs ~20 minutes, which makes model experiments impractical)",
+    )
+    parser.add_argument(
+        "--min-subjects",
+        type=int,
+        default=50,
+        help="refuse to train below this many usable subjects (lower it deliberately for a pilot)",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=os.cpu_count() or 1,
+        help="processes for feature extraction, one subject each (default: all cores; 1 = in-process)",
+    )
+    args = parser.parse_args(argv)
+
+    cached = (
+        pd.read_csv(args.cache_path)
+        if args.cache_path is not None and args.cache_path.exists()
+        else None
+    )
+    if cached is not None:
+        print(f"feature frame read from the cache {args.cache_path}: {len(cached)} epochs")
+
+    subjects = collect_subjects(args.dataset_dir) if cached is None else []
+    if args.limit and cached is None:
+        subjects = subjects[: args.limit]
+    if cached is None and len(subjects) < args.min_subjects:
+        print(
+            f"only {len(subjects)} usable subject(s) under {args.dataset_dir}, "
+            f"--min-subjects is {args.min_subjects}: refusing to train on a sample this small",
+            file=sys.stderr,
+        )
+        return 1
+
+    skipped: list[str] = []
+    if cached is not None:
+        everything = cached
+        subject_count = everything["subject_id"].nunique()
+    else:
+        noise_profile = None if args.no_noise else calibrate_from_fixtures(args.fixtures_dir)
+        frames = []
+        for subject_id, frame, error in extract_subject_frames(
+            subjects, args.dataset_dir, noise_profile, args.seed, args.workers
+        ):
+            if frame is None:
+                print(f"{subject_id}: skipped ({error})", file=sys.stderr)
+                skipped.append(subject_id)
+            else:
+                frames.append(frame)
+        if len(frames) < args.min_subjects:
+            print(
+                f"only {len(frames)} of {len(subjects)} subject(s) could be read, --min-subjects is {args.min_subjects}",
+                file=sys.stderr,
+            )
+            return 1
+        everything = pd.concat(frames, ignore_index=True)
+        subject_count = len(frames)
+        if args.cache_path is not None:
+            args.cache_path.parent.mkdir(parents=True, exist_ok=True)
+            everything.to_csv(args.cache_path, index=False)
+            print(f"feature frame written to the cache: {args.cache_path}")
+    splits = split_subjects(sorted(everything["subject_id"].unique().tolist()), train_frac=0.6, val_frac=0.2, seed=args.seed)
+    empty = [name for name, ids in splits.items() if not ids]
+    if empty:
+        print(f"split(s) {empty} came out empty with {subject_count} subject(s): need at least 4", file=sys.stderr)
+        return 1
+    train_features = everything[everything["subject_id"].isin(splits["train"])][EPOCH_FEATURE_COLUMNS]
+    stats = fit_normalization(train_features)
+    normalized = everything.copy()
+    normalized[EPOCH_FEATURE_COLUMNS] = apply_normalization(everything[EPOCH_FEATURE_COLUMNS], stats)
+
+    sequences = {}
+    for name, subject_ids in splits.items():
+        part = normalized[normalized["subject_id"].isin(subject_ids)]
+        X, y, order = build_sequences(part, "subject_id", "epoch_index", "label", EPOCH_FEATURE_COLUMNS)
+        lengths = [int((part["subject_id"] == s).sum()) for s in order]
+        sequences[name] = (X, y, lengths)
+
+    X_train, y_train, train_lengths = sequences["train"]
+    X_val, y_val, val_lengths = sequences["val"]
+    model = train_model(
+        X_train,
+        y_train,
+        X_val,
+        y_val,
+        n_classes=len(SleepClass),
+        epochs=args.epochs,
+        hidden_units=args.hidden_units,
+        train_sample_weight=sample_weights(y_train, train_lengths, len(SleepClass), mode=args.class_weight),
+        val_sample_weight=sample_weights(y_val, val_lengths, len(SleepClass), mode=args.class_weight),
+    )
+
+    X_test, y_test, test_lengths = sequences["test"]
+    predictions = np.argmax(model.predict(X_test, verbose=0), axis=-1)
+    report = evaluate(
+        _flatten_without_padding(y_test, test_lengths),
+        _flatten_without_padding(predictions, test_lengths),
+        n_classes=len(SleepClass),
+    )
+
+    label_map = {int(member): member.name for member in SleepClass}
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    from sleepstage.export import MODEL_FILE, export_model, step_parity_error, write_golden
+
+    model_version = export_model(
+        model, stats, label_map, args.output_dir,
+        feature_order=EPOCH_FEATURE_COLUMNS, constant_features=constant_features(train_features),
+    )
+    model.save(args.output_dir / "model.keras")
+
+    # The phone steps the exported model one epoch at a time; prove on a real
+    # held-out night that this gives the trained model's probabilities, and
+    # leave the first epochs of that night, raw, as the phone's own fixture.
+    _, _, test_order = build_sequences(
+        normalized[normalized["subject_id"].isin(splits["test"])], "subject_id", "epoch_index", "label", EPOCH_FEATURE_COLUMNS
+    )
+    golden_subject = test_order[0]
+    golden_index = test_order.index(golden_subject)
+    parity_error = step_parity_error(
+        model, args.output_dir / MODEL_FILE, X_test[golden_index, : test_lengths[golden_index]]
+    )
+    raw_night = everything[everything["subject_id"] == golden_subject].sort_values("epoch_index")
+    write_golden(
+        model,
+        args.output_dir / MODEL_FILE,
+        raw_night[EPOCH_FEATURE_COLUMNS].to_numpy(dtype=np.float64)[:GOLDEN_EPOCHS],
+        stats,
+        EPOCH_FEATURE_COLUMNS,
+        model_version,
+        args.output_dir / "golden.json",
+    )
+    (args.output_dir / "report.json").write_text(
+        json.dumps(
+            {
+                "accuracy": report.accuracy,
+                "balanced_accuracy": report.balanced_accuracy,
+                "cohens_kappa": report.cohens_kappa,
+                "confusion_matrix": report.confusion_matrix.tolist(),
+                "per_class_f1": {label_map[k]: v for k, v in report.per_class_f1.items()},
+                "subjects_used": subject_count,
+                "subjects_skipped": skipped,
+                "split_sizes": {name: len(ids) for name, ids in splits.items()},
+                "split_subject_ids": {name: list(ids) for name, ids in splits.items()},
+                "epochs_scored": int(sum(test_lengths)),
+                "training_epochs_requested": args.epochs,
+                "noise_injected": not args.no_noise,
+                "class_weight_mode": args.class_weight,
+                "hrv_centre_offset_epochs": HRV_WINDOW_CENTRE_OFFSET_EPOCHS,
+                "model_version": model_version,
+                "step_parity_max_abs_error": parity_error,
+                "golden_subject": golden_subject,
+            },
+            indent=2,
+        )
+    )
+    print(
+        f"accuracy {report.accuracy:.3f}  balanced accuracy {report.balanced_accuracy:.3f}  "
+        f"kappa {report.cohens_kappa:.3f}  (literature reference: kappa 0.4-0.6)"
+    )
+    print("per-class F1: " + "  ".join(f"{label_map[k]}={v:.3f}" for k, v in report.per_class_f1.items()))
+    print(f"confusion matrix (rows = true {[m.name for m in SleepClass]}):\n{report.confusion_matrix}")
+    print(f"model {model_version}, step/sequence parity on {golden_subject}: max |diff| {parity_error:.2e}")
+    if parity_error > STEP_PARITY_TOLERANCE:
+        print(
+            f"the exported step model differs from the trained one by {parity_error:.2e} "
+            f"(tolerance {STEP_PARITY_TOLERANCE}): do not ship it",
+            file=sys.stderr,
+        )
+        # Leave nothing that looks shippable; the report and model.keras stay
+        # for the diagnosis.
+        for name in (MODEL_FILE, "model_version.txt", "golden.json"):
+            (args.output_dir / name).unlink(missing_ok=True)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

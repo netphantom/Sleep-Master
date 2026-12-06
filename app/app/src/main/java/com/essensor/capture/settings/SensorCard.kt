@@ -1,0 +1,139 @@
+package com.essensor.capture.settings
+
+import android.app.Application
+import android.bluetooth.BluetoothAdapter
+import android.content.pm.PackageManager
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.essensor.capture.PermissionsUtil
+import com.essensor.capture.R
+import com.essensor.capture.home.ConnectionCardState
+import com.essensor.capture.home.MutedText
+import com.essensor.capture.home.NightBanner
+import com.essensor.capture.home.SensorStatusLine
+import com.essensor.capture.home.computeConnectionCardState
+import com.essensor.capture.sensor.SensorLink
+import com.essensor.capture.sensor.SensorPrefs
+import com.essensor.capture.sensor.SensorServiceBinding
+import com.essensor.capture.ui.components.GlassCard
+import com.essensor.capture.ui.theme.NightPalette
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
+
+/** How long ago the sensor's last data arrived. */
+sealed interface LastDataAge {
+    data object Never : LastDataAge
+    data class Seconds(val s: Long) : LastDataAge
+    data class Minutes(val m: Long) : LastDataAge
+    data class Hours(val h: Long) : LastDataAge
+    data class Days(val d: Long) : LastDataAge
+}
+
+fun lastDataLabel(nowMs: Long, lastDataMs: Long?): LastDataAge {
+    if (lastDataMs == null) return LastDataAge.Never
+    val seconds = ((nowMs - lastDataMs) / 1_000L).coerceAtLeast(0L)
+    return when {
+        seconds < 60 -> LastDataAge.Seconds(seconds)
+        seconds < 3_600 -> LastDataAge.Minutes(seconds / 60)
+        seconds < 86_400 -> LastDataAge.Hours(seconds / 3_600)
+        else -> LastDataAge.Days(seconds / 86_400)
+    }
+}
+
+/**
+ * The sensor as the service sees it when bound, otherwise the last one saved;
+ * plus the permission / Bluetooth state for the banner, checked every second.
+ */
+class SensorCardViewModel(application: Application) : AndroidViewModel(application) {
+    private val _link = MutableStateFlow(SensorPrefs.lastKnown(application) ?: SensorLink.NONE)
+    val link: StateFlow<SensorLink> = _link.asStateFlow()
+    private val _banner = MutableStateFlow<ConnectionCardState>(ConnectionCardState.Active)
+    val banner: StateFlow<ConnectionCardState> = _banner.asStateFlow()
+    private val _nowMs = MutableStateFlow(System.currentTimeMillis())
+    val nowMs: StateFlow<Long> = _nowMs.asStateFlow()
+
+    // Binds without creating: Settings shows the service if it runs, it never starts it.
+    private val binding = SensorServiceBinding(application, viewModelScope, create = false).also { it.bind() }
+
+    init {
+        viewModelScope.launch {
+            binding.link.filterNotNull().collect { live ->
+                // The service knows the state; keep the saved sensor when it has not seen one yet.
+                _link.value = if (live.sensor == null) live.copy(sensor = _link.value.sensor, lastDataMs = _link.value.lastDataMs) else live
+            }
+        }
+        viewModelScope.launch {
+            while (true) {
+                val context = getApplication<Application>()
+                val granted = PermissionsUtil.required().all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+                val bluetoothOn = BluetoothAdapter.getDefaultAdapter()?.isEnabled == true
+                _banner.value = computeConnectionCardState(granted, bluetoothOn)
+                _nowMs.value = System.currentTimeMillis()
+                delay(1_000L)
+            }
+        }
+    }
+
+    override fun onCleared() = binding.close()
+}
+
+@Composable
+fun SensorCard(viewModel: SensorCardViewModel = viewModel()) {
+    val link by viewModel.link.collectAsState()
+    val banner by viewModel.banner.collectAsState()
+    val now by viewModel.nowMs.collectAsState()
+    Column {
+        NightBanner(banner)
+        if (banner != ConnectionCardState.Active) Spacer(Modifier.height(12.dp))
+        GlassCard(Modifier.testTag("sensorCard")) {
+            val sensor = link.sensor
+            if (sensor == null) {
+                Text(stringResource(R.string.settings_sensor_title), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                MutedText(stringResource(R.string.settings_sensor_none))
+            } else {
+                Text(sensor.displayName, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                SensorStatusLine(link)
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MutedText(lastDataText(lastDataLabel(now, link.lastDataMs)))
+                    sensor.firmware?.let {
+                        Spacer(Modifier.width(10.dp))
+                        Text(stringResource(R.string.settings_sensor_firmware, it), fontSize = 13.sp, color = NightPalette.TextMuted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun lastDataText(age: LastDataAge): String = when (age) {
+    LastDataAge.Never -> stringResource(R.string.settings_last_data_never)
+    is LastDataAge.Seconds -> stringResource(R.string.settings_last_data_seconds, age.s)
+    is LastDataAge.Minutes -> stringResource(R.string.settings_last_data_minutes, age.m)
+    is LastDataAge.Hours -> stringResource(R.string.settings_last_data_hours, age.h)
+    is LastDataAge.Days -> stringResource(R.string.settings_last_data_days, age.d)
+}

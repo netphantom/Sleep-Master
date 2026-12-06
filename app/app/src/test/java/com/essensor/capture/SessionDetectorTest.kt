@@ -1,0 +1,132 @@
+package com.essensor.capture
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SessionDetectorTest {
+
+    private val startEvents = mutableListOf<Long>()
+    private val endEvents = mutableListOf<Pair<Long, Long>>()
+
+    private fun newDetector(debounceMs: Long = 600_000L) = SessionDetector(
+        debounceMs = debounceMs,
+        onSessionStarted = { startMs -> startEvents.add(startMs) },
+        onSessionEnded = { startMs, endMs -> endEvents.add(startMs to endMs) },
+    )
+
+    private fun reading(
+        timestampMs: Long,
+        movementActive: Boolean,
+        heartRateReliable: Boolean = false,
+        respRateReliable: Boolean = false,
+    ) = SleepReading(
+        timestampMs = timestampMs,
+        heartRateBpm = 60.0,
+        heartRateReliable = heartRateReliable,
+        respRateBpm = 14.0,
+        respRateReliable = respRateReliable,
+        movementActive = movementActive,
+    )
+
+    /**
+     * Feeds the reading sequence that confirms a session: a baseline
+     * reading (no prior state), then a movement edge with plausible HR at
+     * t=60_000 (opens the candidate-start window), then 10 more minutes
+     * (readings 2..11, 60s apart) of plausible HR with no further movement
+     * edge -- proving the sustaining trigger alone holds the window open.
+     * Leaves the detector ACTIVE, session started at 60_000, last trigger
+     * seen at 660_000.
+     */
+    private fun confirmSession(detector: SessionDetector) {
+        detector.onReading(reading(timestampMs = 0L, movementActive = false))
+        detector.onReading(reading(timestampMs = 60_000L, movementActive = true, heartRateReliable = true))
+        for (i in 2..11) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, heartRateReliable = true))
+        }
+    }
+
+    @Test
+    fun `edge trigger opens a candidate-start window and sustaining trigger confirms it after 10 minutes`() {
+        val detector = newDetector()
+        confirmSession(detector)
+        assertEquals(listOf(60_000L), startEvents)
+    }
+
+    @Test
+    fun `candidate-start window collapses if the sustaining trigger drops before 10 minutes elapse`() {
+        val detector = newDetector()
+        detector.onReading(reading(timestampMs = 0L, movementActive = false))
+        detector.onReading(reading(timestampMs = 60_000L, movementActive = true, heartRateReliable = true))
+        detector.onReading(reading(timestampMs = 120_000L, movementActive = true, heartRateReliable = false))
+        assertTrue(startEvents.isEmpty())
+    }
+
+    @Test
+    fun `active session closes after the sustaining trigger is absent for 10 minutes, with endMs at the last trigger reading`() {
+        val detector = newDetector()
+        confirmSession(detector)
+        for (i in 12..22) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, heartRateReliable = false))
+        }
+        assertEquals(listOf(60_000L to 660_000L), endEvents)
+    }
+
+    @Test
+    fun `active session stays open across a brief gap in the sustaining trigger`() {
+        val detector = newDetector()
+        confirmSession(detector)
+        detector.onReading(reading(timestampMs = 60_000L * 12, movementActive = true, heartRateReliable = false))
+        detector.onReading(reading(timestampMs = 60_000L * 13, movementActive = true, heartRateReliable = true))
+        assertTrue(endEvents.isEmpty())
+        assertEquals(listOf(60_000L), startEvents)
+    }
+
+    @Test
+    fun `movement change without plausible HR or RR reliability never opens a candidate-start window`() {
+        val detector = newDetector()
+        detector.onReading(reading(timestampMs = 0L, movementActive = false))
+        detector.onReading(reading(timestampMs = 60_000L, movementActive = true))
+        detector.onReading(reading(timestampMs = 120_000L, movementActive = false))
+        assertTrue(startEvents.isEmpty())
+    }
+
+    @Test
+    fun `plausible reliability without a movement edge never opens a candidate-start window`() {
+        val detector = newDetector()
+        detector.onReading(reading(timestampMs = 0L, movementActive = false, heartRateReliable = true))
+        for (i in 1..20) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, heartRateReliable = true))
+        }
+        assertTrue(startEvents.isEmpty())
+    }
+
+    @Test
+    fun `active session sustains across readings with no movement edge as long as reliability holds`() {
+        val detector = newDetector()
+        confirmSession(detector)
+        for (i in 12..15) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, heartRateReliable = true))
+        }
+        assertEquals(listOf(60_000L), startEvents)
+        assertTrue(endEvents.isEmpty())
+    }
+
+    @Test
+    fun `reset after a stop forgets the session, so a later absence never ends it and a new edge can open another`() {
+        val detector = newDetector()
+        confirmSession(detector)
+        detector.reset()
+        for (i in 12..30) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, heartRateReliable = false))
+        }
+        assertTrue(endEvents.isEmpty())
+
+        detector.onReading(reading(timestampMs = 60_000L * 31, movementActive = false, heartRateReliable = true))
+        for (i in 32..42) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, heartRateReliable = true))
+        }
+        // The movement edge at minute 31 (true -> false) opens the candidate.
+        assertEquals(listOf(60_000L, 60_000L * 31), startEvents)
+    }
+}

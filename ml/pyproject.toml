@@ -1,0 +1,32 @@
+[project]
+name = "sleepstage"
+version = "0.1.0"
+description = "Offline training pipeline for the SleepMaster sleep-phase classifier"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "pandas>=2.2",
+    "pyedflib>=0.1.38",
+    "tensorflow>=2.16,<2.22",
+]
+
+[project.optional-dependencies]
+# NVIDIA runtime wheels (CUDA 12.5, cuDNN 9) matching the TensorFlow build, so
+# training runs on the GPU without a system CUDA of the right version:
+# `uv sync --extra gpu`.
+gpu = [
+    "tensorflow[and-cuda]>=2.16,<2.22",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sleepstage"]

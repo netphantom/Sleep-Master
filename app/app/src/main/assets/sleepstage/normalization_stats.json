@@ -1,0 +1,149 @@
+{
+  "feature_order": [
+    "heartRateBpmMean",
+    "heartRateVariabilityMsMean",
+    "heartRateReliableFraction",
+    "respRateBpmMean",
+    "respRateVariabilityMsMean",
+    "respRateReliableFraction",
+    "movementIntensityPeak",
+    "subSampleCount",
+    "hrvHrMean",
+    "hrvHrStd",
+    "hrvSdnnMs",
+    "hrvRmssdMs",
+    "hrvPnn50",
+    "hrvIbiP10Ms",
+    "hrvIbiP90Ms",
+    "hrvIbiRangeMs",
+    "hrvWvVlfEnergy",
+    "hrvWvVlfCv",
+    "hrvWvLfEnergy",
+    "hrvWvLfCv",
+    "hrvWvHfEnergy",
+    "hrvWvHfCv",
+    "hrvWvLfhfLogMedian",
+    "hrvWvLfhfLogStd",
+    "hrvWvLfhfLogDrift",
+    "hrvRespRateMean",
+    "hrvRespRateStdMs",
+    "hrvBeatCoverage"
+  ],
+  "stats": {
+    "heartRateBpmMean": [
+      51.12691461612338,
+      31.803353369840718
+    ],
+    "heartRateVariabilityMsMean": [
+      82.87322278734493,
+      89.39882352482729
+    ],
+    "heartRateReliableFraction": [
+      0.7505235920199572,
+      0.42848196454457277
+    ],
+    "respRateBpmMean": [
+      10.962227078752907,
+      7.280362886301554
+    ],
+    "respRateVariabilityMsMean": [
+      893.3818439294641,
+      814.4788290573625
+    ],
+    "respRateReliableFraction": [
+      0.34675730348322714,
+      0.2664714494442064
+    ],
+    "movementIntensityPeak": [
+      29.354265982961945,
+      46.97949198146105
+    ],
+    "subSampleCount": [
+      6.0,
+      1.0
+    ],
+    "hrvHrMean": [
+      72.93626794261928,
+      13.590854300320611
+    ],
+    "hrvHrStd": [
+      7.784501609480045,
+      7.204824516591215
+    ],
+    "hrvSdnnMs": [
+      79.53780382202335,
+      52.88211276315737
+    ],
+    "hrvRmssdMs": [
+      58.791148764175446,
+      37.14269426927092
+    ],
+    "hrvPnn50": [
+      0.2708389804099672,
+      0.24322345999885647
+    ],
+    "hrvIbiP10Ms": [
+      760.3058347562348,
+      143.1847036271169
+    ],
+    "hrvIbiP90Ms": [
+      950.1250832631935,
+      135.98009773538158
+    ],
+    "hrvIbiRangeMs": [
+      415.5675617990479,
+      208.63638900109234
+    ],
+    "hrvWvVlfEnergy": [
+      0.7221790632111058,
+      0.14537051851287608
+    ],
+    "hrvWvVlfCv": [
+      0.5146477527232214,
+      0.23606021896203244
+    ],
+    "hrvWvLfEnergy": [
+      0.21997321921150384,
+      0.10851231411432664
+    ],
+    "hrvWvLfCv": [
+      0.858029510101988,
+      0.3853692989079489
+    ],
+    "hrvWvHfEnergy": [
+      0.05784771757739042,
+      0.07158770829354683
+    ],
+    "hrvWvHfCv": [
+      1.0468312200658594,
+      0.5341030024522782
+    ],
+    "hrvWvLfhfLogMedian": [
+      1.7684763966378292,
+      0.9738714591132317
+    ],
+    "hrvWvLfhfLogStd": [
+      1.062878135795872,
+      0.26315453002109035
+    ],
+    "hrvWvLfhfLogDrift": [
+      0.03636276849846521,
+      0.00809596205718812
+    ],
+    "hrvRespRateMean": [
+      14.934971624699486,
+      2.3930055729994772
+    ],
+    "hrvRespRateStdMs": [
+      906.0554137162634,
+      424.87821534182495
+    ],
+    "hrvBeatCoverage": [
+      0.8611586112769054,
+      0.1458286891686082
+    ]
+  },
+  "constant_in_training": [
+    "subSampleCount"
+  ]
+}
