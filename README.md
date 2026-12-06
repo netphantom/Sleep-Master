@@ -1,14 +1,29 @@
-# SleepMaster
+<p align="center">
+  <img src="docs/assets/icon/icon-512.png" width="160" alt="SleepMaster icon">
+</p>
 
-**A private, offline sleep tracker for the Beurer SleepExpert / EarlySense contactless sensor.**
+<h1 align="center">SleepMaster</h1>
 
-SleepMaster talks to the under-mattress sensor directly over Bluetooth Low Energy and does
-everything on the phone: signal processing, sleep detection, scoring and sleep-stage
-estimation. No account, no cloud, no data leaving the device.
+<p align="center">
+  <b>A private, offline sleep tracker for the Beurer SleepExpert / EarlySense contactless sensor.</b>
+</p>
 
-> **Not affiliated with, endorsed by, or supported by Beurer or EarlySense.**
-> Product names are used only to say which hardware this app works with.
-> SleepMaster is not a medical device and must not be used for diagnosis.
+<p align="center">
+  <a href="https://github.com/netphantom/Sleep-Master/actions/workflows/tests.yml"><img src="https://github.com/netphantom/Sleep-Master/actions/workflows/tests.yml/badge.svg?branch=main" alt="App tests"></a>
+  <a href="https://github.com/netphantom/Sleep-Master/actions/workflows/core-tests.yml"><img src="https://github.com/netphantom/Sleep-Master/actions/workflows/core-tests.yml/badge.svg?branch=main" alt="Core tests"></a>
+  <a href="https://github.com/netphantom/Sleep-Master/releases/latest"><img src="https://img.shields.io/github/v/release/netphantom/Sleep-Master?label=download&color=4a6fa5" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/Android-9%2B-3ddc84?logo=android&logoColor=white" alt="Android 9+">
+  <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff?logo=kotlin&logoColor=white" alt="Kotlin, Jetpack Compose">
+  <img src="https://img.shields.io/badge/C%2B%2B-17-00599c?logo=cplusplus&logoColor=white" alt="C++17">
+  <img src="https://img.shields.io/badge/data-stays%20on%20your%20phone-5b6b7f" alt="Your data stays on your phone">
+</p>
+
+<p align="center">
+  <a href="#for-users">For users</a> ·
+  <a href="#for-developers">For developers</a> ·
+  <a href="https://github.com/netphantom/Sleep-Master/releases/latest">Download</a>
+</p>
 
 <p align="center">
   <img src="docs/screenshots/night.png" width="23%" alt="Night tab: bedtime suggestion, evening notes, last 7 nights">
@@ -17,26 +32,36 @@ estimation. No account, no cloud, no data leaving the device.
   <img src="docs/screenshots/ideal-sleep.png" width="23%" alt="Ideal sleep: bedtimes based on 90-minute cycles">
 </p>
 
-## Features
+> **Not affiliated with, endorsed by, or supported by Beurer or EarlySense.**
+> Product names are used only to say which hardware this app works with.
+> SleepMaster is not a medical device and must not be used for diagnosis or treatment.
 
-- **Direct BLE connection** to the sensor, kept alive by a foreground service all night,
-  with automatic reconnection.
-- **On-device signal processing** (C++17 core, no dependencies): heart rate, breathing rate,
-  movement and heart-rate variability from the raw piezo signal.
-- **Automatic sleep sessions**: the night opens and closes by itself, naps included.
-- **Sleep score** from duration, efficiency, time to fall asleep, time awake and awakenings,
-  with the breakdown of each part.
-- **Sleep stages** (light / deep / REM, an *estimate*): a small recurrent network running
-  on the phone with LiteRT, trained on heart, breathing and movement features only, no EEG.
-- **History**: calendar with a score ring per night, week/month comparison, and notes
-  (caffeine, alcohol, exercise, screens, stress) correlated with your nights.
-- **Ideal sleep**: bedtime or wake-up time based on 90-minute cycles and on how long *you*
-  usually take to fall asleep.
-- **Your data stays yours**: a local SQLite database, on internal storage or the SD card.
-- Available in English, Italian, German, French and Spanish.
+---
+
+# For users
+
+SleepMaster connects your phone directly to the under-mattress sensor over Bluetooth and
+turns its signal into a picture of your nights: when you fell asleep, how long you slept,
+how restless you were, your heart and breathing rate, and an estimate of your sleep stages.
+Everything is computed on the phone. There is no account, no cloud and no subscription.
+
+## What you get
+
+| | |
+|---|---|
+| 🌙 **Automatic nights** | Go to bed: the night starts and ends by itself, naps included. No buttons to press. |
+| 📊 **Sleep score** | One number for the night, with what made it: duration, efficiency, time to fall asleep, time awake, awakenings. |
+| 🧠 **Sleep stages** | Light, deep and REM sleep, *estimated* from heart, breathing and movement by a small model running on the phone. |
+| ❤️ **Heart and breathing** | Heart rate, breathing rate and their variability through the night. |
+| 📅 **History** | A calendar with a score ring for each night, week and month comparisons. |
+| 📝 **Evening notes** | Mark caffeine, alcohol, exercise, screens or stress, and see how they relate to your nights. |
+| ⏰ **Ideal sleep** | When to go to bed or wake up, based on 90-minute cycles and on how long *you* take to fall asleep. |
+| 🔒 **Private by design** | Your data is a local database on the phone (internal storage or SD card). Nothing is sent anywhere. |
+
+Available in English, Italian, German, French and Spanish.
 
 <details>
-<summary>More screenshots</summary>
+<summary><b>More screenshots</b></summary>
 <p align="center">
   <img src="docs/screenshots/history-calendar.png" width="23%" alt="History calendar">
   <img src="docs/screenshots/night-detail-vitals.png" width="23%" alt="Heart rate and breathing through the night">
@@ -44,7 +69,55 @@ estimation. No account, no cloud, no data leaving the device.
 </p>
 </details>
 
-## How it works
+## What you need
+
+- A **Beurer SleepExpert** (EarlySense-based) under-mattress sensor.
+- An **Android 9 or later** phone with Bluetooth Low Energy.
+- The phone near the bed and plugged in for the night: the app keeps the connection open
+  all night.
+
+## Install
+
+1. Open the [latest release](https://github.com/netphantom/Sleep-Master/releases/latest)
+   on your phone and download the `SleepMaster-x.y.z.apk` file.
+2. Open the file. Android asks you to allow installing apps from your browser or file
+   manager: allow it for this install.
+3. Open SleepMaster and follow the three setup steps: **language**, **sensor** and
+   **where to keep your data**.
+
+New versions appear on the same page, each with a list of what changed.
+
+## Using it
+
+1. **Before bed**, open the **Night** tab: it shows whether the sensor is connected and
+   suggests a bedtime. Optionally add your evening notes.
+2. **Sleep.** You don't need to start anything: the night is detected from the sensor.
+   A notification shows that SleepMaster is listening.
+3. **In the morning**, open the night from **Night** or **History** to see the score,
+   the stages and the vitals.
+
+**Permissions.** SleepMaster asks for Bluetooth (to talk to the sensor), notifications
+(for the all-night connection) and, on older Android versions, location, which Android
+requires for any Bluetooth scan. It never uses your location.
+
+**Battery.** Exclude SleepMaster from battery optimisation if your phone stops apps
+during the night (common on Xiaomi, Huawei and Samsung phones).
+
+## Your data
+
+All data stays in a database on your phone. In **Settings → Data storage** you can move
+it to the SD card; uninstalling the app deletes it. SleepMaster has no servers, no
+analytics and no advertising.
+
+---
+
+# For developers
+
+Contributions are welcome: new sensors, better signal processing, a better model, new
+screens or translations. This section explains how the project is put together and
+where each kind of change goes.
+
+## Architecture
 
 ```
  sensor ──BLE──▶ app (Kotlin) ──JNI──▶ core (C++17)
@@ -56,55 +129,81 @@ estimation. No account, no cloud, no data leaving the device.
                   └─ Jetpack Compose UI
 ```
 
+The signal processing lives in **one** C++ library, used by the phone through JNI and by
+the training pipeline through `ctypes`. The model is therefore trained on exactly the
+features the phone computes.
+
 | Folder | What it is |
 |---|---|
-| [`app/`](app) | Android app (Kotlin, Jetpack Compose, Room, LiteRT). |
-| [`core/`](core) | DSP core in C++17, no external dependencies; called from the app through JNI and from `ml/` through ctypes, so training and the phone use the very same code. |
-| [`ml/`](ml) | Sleep-stage model training (Python, TensorFlow) on the [MESA](https://sleepdata.org/datasets/mesa) polysomnography dataset, and export to the app. |
+| [`app/`](app) | Android app: Kotlin, Jetpack Compose, Room, LiteRT. |
+| [`core/`](core) | DSP core in C++17 with no external dependencies, plus its GoogleTest suite. |
+| [`ml/`](ml) | Sleep-stage model: feature extraction on the [MESA](https://sleepdata.org/datasets/mesa) dataset, training (TensorFlow), export to LiteRT. |
+
+### Inside the app
+
+| Package | Responsibility |
+|---|---|
+| `SensorConnectionService` | Foreground service that owns the BLE link for the night. |
+| `BleGattClient`, `RawFrameParser` | Bluetooth GATT connection and the sensor's frame format. |
+| `sensor/` | What the UI knows about the sensor: descriptor, link state, persistence, service binding. |
+| `EssensorCoreBridge` | JNI bridge to the C++ core. |
+| `recording/` | Readings, 30 s epochs and session bookkeeping while a night is recorded. |
+| `staging/` | Sleep-stage inference with LiteRT. |
+| `nights/` | Night assembly, scoring, period comparisons, habits. |
+| `home/`, `history/`, `calculator/`, `settings/`, `onboarding/` | One package per screen, each with its ViewModel. |
+| `SleepStore`, `SleepDatabase`, `Migrations` | Room database with exported schemas and tested migrations. |
 
 ## Building
 
-### App
-
-Requirements: Android Studio (or the Android SDK) with the NDK and CMake, JDK 21.
-Android 9 (API 28) or later on the phone.
+Requirements: JDK 21, the Android SDK with NDK and CMake (Android Studio installs them),
+and Ninja plus GoogleTest for the core's host tests.
 
 ```bash
+# App
 cd app
-./gradlew assembleDebug          # build
-./gradlew testDebugUnitTest      # JVM unit tests
-./gradlew connectedDebugAndroidTest   # instrumented tests (uninstalls the app afterwards!)
-```
+./gradlew assembleDebug               # debug APK
+./gradlew testDebugUnitTest           # JVM unit tests
+./gradlew connectedDebugAndroidTest   # instrumented tests on a device
 
-### Core only
-
-For working on the signal processing without Android:
-
-```bash
+# Core, without Android
 cd core
 cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug
-cmake --build build
-ctest --test-dir build --output-on-failure
+cmake --build build && ctest --test-dir build --output-on-failure
+
+# Training pipeline
+cd ml
+uv sync && uv run pytest
 ```
 
-A few integration tests replay real sensor captures, which are personal data and are not
-in this repository; they are skipped when the captures are missing.
+> ⚠️ `connectedDebugAndroidTest` **uninstalls the app** when it finishes, deleting its data.
+> Back up the phone's data first if you test on the phone you sleep with.
 
-### Sleep-stage model
+Some core integration tests replay real sensor captures, which are personal data and are
+not in this repository; they are skipped when the captures are missing.
 
-The trained model ships in `app/app/src/main/assets/sleepstage/`. To retrain it you need
-your own access to MESA through the National Sleep Research Resource (free, but it requires
-a data use agreement); see [`ml/README.md`](ml/README.md). No MESA data is included here.
+## Extending SleepMaster
 
-## Status
+| You want to… | Start here |
+|---|---|
+| **Support another sensor** | `sensor/` and `BleGattClient`. A driver interface that isolates the device protocol (discovery, GATT, frame parsing) is in progress; until it lands, open an issue to discuss the device first. |
+| **Improve signal processing** | `core/src/`. Every stage has its own class and tests in `core/test/`. The HRV fields are declared once in the `ES_HRV_FIELDS` X-macro in `core/include/essensor_core.h`: the C struct, the JNI array, the Room columns' order and the Python feature names all derive from it, and contract tests fail if a copy drifts. |
+| **Retrain or change the model** | [`ml/README.md`](ml/README.md). You need your own access to MESA through the NSRR. The exported model and its normalisation statistics go to `app/app/src/main/assets/sleepstage/`. |
+| **Add a translation** | Copy `app/app/src/main/res/values/strings.xml` into `values-<lang>/` and translate it; add the language to `onboarding/OnboardingLanguages.kt`. |
+| **Add a screen** | A package with a `Screen` composable and its `ViewModel`; top-level tabs are one table (`TopLevelTab` in `MainActivity.kt`). |
+| **Change the database** | Bump the version in `SleepDatabase`, add the migration to `Migrations.kt` and a migration test next to the existing ones in `app/app/src/androidTest/` (for example `HrvColumnsMigrationTest`); the schema JSON under `app/app/schemas/` is generated by the build. |
 
-Personal project, in active development, tested on a Redmi Note 8T (Android 16).
-Next: longer validation nights with the sensor, and support for other sensors.
+### Conventions
+
+- Small classes with one job; shared logic in one place rather than copied.
+- Behaviour changes come with tests; refactors keep the tests green and unchanged.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
+  (`feat(app): …`, `fix(core): …`, `refactor(ml): …`).
 
 ## Acknowledgements
 
 The sleep-stage model was trained on data from the Multi-Ethnic Study of Atherosclerosis
-(MESA) Sleep study, obtained from the National Sleep Research Resource (NSRR):
+(MESA) Sleep study, obtained from the National Sleep Research Resource (NSRR). No MESA data
+is included in this repository.
 
 - Zhang GQ, Cui L, Mueller R, et al. *The National Sleep Research Resource: towards a sleep
   data commons.* J Am Med Inform Assoc. 2018;25(10):1351–1358.
@@ -121,3 +220,9 @@ Background reading that shaped the approach:
 - [Deep learning sleep staging from cardiorespiratory and body movement activity](https://pmc.ncbi.nlm.nih.gov/articles/PMC10584883/)
 - [Sleep stage classification from heart-rate variability using LSTM networks](https://www.nature.com/articles/s41598-019-49703-y)
 - [Respiratory signals for multimodal sleep stage classification (SLEEP, 2025)](https://academic.oup.com/sleep/article/48/9/zsaf091/8112037)
+
+## License
+
+SleepMaster is free software, released under the [GNU General Public License v3.0](LICENSE).
+You may use, study, modify and share it; versions you distribute must stay under the same
+license, with their source code.

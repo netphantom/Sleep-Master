@@ -1,0 +1,79 @@
+# Release on a version tag: tests, signed release APK, GitHub Release with
+# notes generated from the commits since the previous tag.
+#
+#   git tag -a v1.2.3 -m "SleepMaster 1.2.3" && git push origin v1.2.3
+#
+# versionName is the tag without the "v"; versionCode is
+# MAJOR*10000 + MINOR*100 + PATCH, so it always grows with the version.
+# Signing secrets: SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD,
+# SIGNING_KEY_ALIAS, SIGNING_KEY_PASSWORD. The release fails without them:
+# an APK signed with a throwaway key could not update the previous one.
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the previous tag and the commits since, for the notes
+
+      - name: Version from the tag
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          IFS=. read -r major minor patch <<< "$version"
+          if [ "$minor" -gt 99 ] || [ "$patch" -gt 99 ]; then echo "minor and patch must be below 100" >&2; exit 1; fi
+          echo "name=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$(( major * 10000 + minor * 100 + patch ))" >> "$GITHUB_OUTPUT"
+          echo "previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "the SIGNING_* secrets are missing" >&2; exit 1; fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Tests and release APK
+        working-directory: app
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: >
+          ./gradlew --no-daemon
+          :app:testDebugUnitTest :app:assembleRelease
+          -PversionCode=${{ steps.version.outputs.code }}
+          -PversionName=${{ steps.version.outputs.name }}
+
+      - name: Release notes
+        run: python3 scripts/release_notes.py "${{ steps.version.outputs.previous }}" "${GITHUB_REF_NAME}" > notes.md && cat notes.md
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          apk="SleepMaster-${VERSION}.apk"
+          mv app/app/build/outputs/apk/release/app-release.apk "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+          gh release create "${GITHUB_REF_NAME}" "$apk" "$apk.sha256" \
+            --verify-tag \
+            --title "SleepMaster ${VERSION}" \
+            --notes-file notes.md
