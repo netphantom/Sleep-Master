@@ -3,32 +3,17 @@
 
 #include <cstddef>
 
+#include "essensor_core.h"  // ES_HRV_FIELDS
+
 namespace essensor {
 
 /* HRV features of one window. The C mirror is EsHrvFeatures in
  * essensor_core.h: the fields must stay in the same order. */
 struct HrvFeatures {
     int available = 0;
-    double hr_mean = 0.0;
-    double hr_std = 0.0;
-    double sdnn_ms = 0.0;
-    double rmssd_ms = 0.0;
-    double pnn50 = 0.0;
-    double ibi_p10_ms = 0.0;
-    double ibi_p90_ms = 0.0;
-    double ibi_range_ms = 0.0;
-    double wv_vlf_energy = 0.0;
-    double wv_vlf_cv = 0.0;
-    double wv_lf_energy = 0.0;
-    double wv_lf_cv = 0.0;
-    double wv_hf_energy = 0.0;
-    double wv_hf_cv = 0.0;
-    double wv_lfhf_log_median = 0.0;
-    double wv_lfhf_log_std = 0.0;
-    double wv_lfhf_log_drift = 0.0;
-    double resp_rate_mean = 0.0;
-    double resp_rate_std_ms = 0.0;
-    double beat_coverage = 0.0;
+#define ES_HRV_DECLARE_CPP_FIELD(name) double name = 0.0;
+    ES_HRV_FIELDS(ES_HRV_DECLARE_CPP_FIELD)
+#undef ES_HRV_DECLARE_CPP_FIELD
 };
 
 /* Minimum interval count and minimum coverage for a window to count.

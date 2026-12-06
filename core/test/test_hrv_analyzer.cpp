@@ -454,3 +454,30 @@ TEST(HrvAnalyzerCleaning, ADifferenceAcrossAMissedBeatTheBufferAlreadyDroppedIsN
     const double pairs = static_cast<double>(intervals.size()) - 2.0; // n-1 pairs minus the one across the gap
     EXPECT_NEAR(out.rmssd_ms, std::sqrt(20000.0 / pairs), 0.05);
 }
+
+TEST(HrvFieldNames, FollowTheStructOrderAndStopAtTheEnd) {
+    ASSERT_EQ(es_hrv_field_count(), 20);
+    EXPECT_STREQ(es_hrv_field_name(0), "hr_mean");
+    EXPECT_STREQ(es_hrv_field_name(19), "beat_coverage");
+    EXPECT_EQ(es_hrv_field_name(-1), nullptr);
+    EXPECT_EQ(es_hrv_field_name(20), nullptr);
+    // The struct is int + 20 doubles in name order: field i sits right after field i-1.
+    EsHrvFeatures f{};
+    EXPECT_EQ(reinterpret_cast<char*>(&f.beat_coverage) - reinterpret_cast<char*>(&f.hr_mean),
+              static_cast<std::ptrdiff_t>(19 * sizeof(double)));
+}
+
+TEST(CoreConfig, ReportsTheCoreConstants) {
+    EsCoreConfig c{};
+    es_core_config(&c);
+    EXPECT_DOUBLE_EQ(c.window_seconds, 12.0);
+    EXPECT_DOUBLE_EQ(c.recompute_interval_ms, 5000.0);
+    EXPECT_DOUBLE_EQ(c.heart_min_lag_s, 0.35);
+    EXPECT_DOUBLE_EQ(c.heart_max_lag_s, 1.3);
+    EXPECT_DOUBLE_EQ(c.resp_min_lag_s, 1.67);
+    EXPECT_DOUBLE_EQ(c.resp_max_lag_s, 8.33);
+    EXPECT_DOUBLE_EQ(c.min_confidence_for_reliable, 0.15);
+    EXPECT_DOUBLE_EQ(c.hrv_window_seconds, 270.0);
+    EXPECT_DOUBLE_EQ(c.epoch_seconds, 30.0);
+    es_core_config(nullptr);  // no crash
+}

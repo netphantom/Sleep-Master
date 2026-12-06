@@ -1,4 +1,5 @@
 #include "signal_processor.h"
+#include "core_config.h"
 
 #include <algorithm>
 #include <array>
@@ -14,20 +15,14 @@ constexpr size_t kChannelBSamplesPerFrame = 30;
 constexpr double kRingBufferASeconds = 20.0;    // margin above the computation window
 constexpr size_t kRingBufferACapacity = static_cast<size_t>(kRingBufferASeconds * kFsChannelA);
 
-constexpr double kWindowSeconds = 12.0;         // within the 10-15s range from the design doc
 constexpr size_t kWindowSamples = static_cast<size_t>(kWindowSeconds * kFsChannelA);
 
-constexpr uint64_t kRecomputeIntervalMs = 5000;
 // Frames arrive every 90-150ms. A silence this long is a BLE disconnection or
 // a service restart: the samples and intervals before it must not be joined
 // to the ones after it (spec, error handling).
 constexpr uint64_t kFrameGapResetMs = 5000;
 
-constexpr double kHeartMinLagS = 0.35, kHeartMaxLagS = 1.3;   // ~46-171 bpm
-constexpr double kRespMinLagS = 1.67, kRespMaxLagS = 8.33;    // ~7-36 breaths/min
-constexpr double kMinConfidenceForReliable = 0.15;
 
-constexpr double kHrvWindowSeconds = 270.0;   // 9 epochs of 30s
 // Enough to cover the 270 s window at the top of each band (171 bpm -> 770
 // beats, 36 breaths/min -> 162 breaths); must match the buffers in the header.
 constexpr size_t kHrvMaxIntervals = 1024;

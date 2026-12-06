@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "beat_detector.h"
+#include "core_config.h"
 #include "hrv_analyzer.h"
 #include "interval_cleaner.h"
 #include "signal_processor.h"
@@ -124,28 +125,10 @@ namespace {
 
 void copy_features(const essensor::HrvFeatures& in, EsHrvFeatures* out) {
     out->available = in.available;
-    out->hr_mean = in.hr_mean;
-    out->hr_std = in.hr_std;
-    out->sdnn_ms = in.sdnn_ms;
-    out->rmssd_ms = in.rmssd_ms;
-    out->pnn50 = in.pnn50;
-    out->ibi_p10_ms = in.ibi_p10_ms;
-    out->ibi_p90_ms = in.ibi_p90_ms;
-    out->ibi_range_ms = in.ibi_range_ms;
-    out->wv_vlf_energy = in.wv_vlf_energy;
-    out->wv_vlf_cv = in.wv_vlf_cv;
-    out->wv_lf_energy = in.wv_lf_energy;
-    out->wv_lf_cv = in.wv_lf_cv;
-    out->wv_hf_energy = in.wv_hf_energy;
-    out->wv_hf_cv = in.wv_hf_cv;
-    out->wv_lfhf_log_median = in.wv_lfhf_log_median;
-    out->wv_lfhf_log_std = in.wv_lfhf_log_std;
-    out->wv_lfhf_log_drift = in.wv_lfhf_log_drift;
-    out->resp_rate_mean = in.resp_rate_mean;
-    out->resp_rate_std_ms = in.resp_rate_std_ms;
-    out->beat_coverage = in.beat_coverage;
+#define ES_HRV_COPY_FIELD(name) out->name = in.name;
+    ES_HRV_FIELDS(ES_HRV_COPY_FIELD)
+#undef ES_HRV_COPY_FIELD
 }
-
 } // namespace
 
 void es_hrv_analyze(const double* heart_interval_ms, const double* heart_time_s, int heart_count,
@@ -173,4 +156,29 @@ int es_core_get_intervals(EsCoreHandle* handle, int kind,
     if (!handle || !interval_ms || !time_s || capacity <= 0) return 0;
     return static_cast<int>(handle->processor.intervals(kind, interval_ms, time_s,
                                                         static_cast<size_t>(capacity)));
+}
+
+#define ES_HRV_FIELD_NAME(name) #name,
+static const char* const kHrvFieldNames[] = {ES_HRV_FIELDS(ES_HRV_FIELD_NAME)};
+#undef ES_HRV_FIELD_NAME
+static_assert(sizeof(kHrvFieldNames) / sizeof(kHrvFieldNames[0]) == ES_HRV_FIELD_COUNT,
+              "ES_HRV_FIELD_COUNT out of step with ES_HRV_FIELDS");
+
+int es_hrv_field_count(void) { return ES_HRV_FIELD_COUNT; }
+
+const char* es_hrv_field_name(int index) {
+    return index >= 0 && index < ES_HRV_FIELD_COUNT ? kHrvFieldNames[index] : nullptr;
+}
+
+void es_core_config(EsCoreConfig* out) {
+    if (!out) return;
+    out->window_seconds = essensor::kWindowSeconds;
+    out->recompute_interval_ms = static_cast<double>(essensor::kRecomputeIntervalMs);
+    out->heart_min_lag_s = essensor::kHeartMinLagS;
+    out->heart_max_lag_s = essensor::kHeartMaxLagS;
+    out->resp_min_lag_s = essensor::kRespMinLagS;
+    out->resp_max_lag_s = essensor::kRespMaxLagS;
+    out->min_confidence_for_reliable = essensor::kMinConfidenceForReliable;
+    out->hrv_window_seconds = essensor::kHrvWindowSeconds;
+    out->epoch_seconds = essensor::kEpochSeconds;
 }

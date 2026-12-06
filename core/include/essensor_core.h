@@ -40,37 +40,72 @@ typedef struct {
 } EsBeatDetectorResult;
 
 /*
+ * The 20 HRV values of one window, in array order: the one list every copy
+ * is generated from (EsHrvFeatures, essensor::HrvFeatures, the copy between
+ * them, the JNI array) or checked against at run time through
+ * es_hrv_field_name (ml/, the app). Adding or reordering a field here
+ * changes the model's inputs: retrain.
+ */
+#define ES_HRV_FIELDS(X) \
+    X(hr_mean) \
+    X(hr_std) \
+    X(sdnn_ms) \
+    X(rmssd_ms) \
+    X(pnn50) \
+    X(ibi_p10_ms) \
+    X(ibi_p90_ms) \
+    X(ibi_range_ms) \
+    X(wv_vlf_energy) \
+    X(wv_vlf_cv) \
+    X(wv_lf_energy) \
+    X(wv_lf_cv) \
+    X(wv_hf_energy) \
+    X(wv_hf_cv) \
+    X(wv_lfhf_log_median) \
+    X(wv_lfhf_log_std) \
+    X(wv_lfhf_log_drift) \
+    X(resp_rate_mean) \
+    X(resp_rate_std_ms) \
+    X(beat_coverage)
+#define ES_HRV_FIELD_COUNT 20
+
+/*
  * HRV features of one window (270s = 9 epochs). C mirror of
- * essensor::HrvFeatures: the fields must stay in the same order.
+ * essensor::HrvFeatures: both are generated from ES_HRV_FIELDS.
  * available = 0 means "unusable window": every field but beat_coverage is
  * 0.0 and the consumer must drop the epoch rather than read it as a
  * measurement of zero. beat_coverage is still reported, as a diagnostic of
  * why the window was rejected (it may be above 0.5 when a hole was the
  * reason).
  */
+#define ES_HRV_DECLARE_C_FIELD(name) double name;
 typedef struct {
     int available;
-    double hr_mean;
-    double hr_std;
-    double sdnn_ms;
-    double rmssd_ms;
-    double pnn50;
-    double ibi_p10_ms;
-    double ibi_p90_ms;
-    double ibi_range_ms;
-    double wv_vlf_energy;
-    double wv_vlf_cv;
-    double wv_lf_energy;
-    double wv_lf_cv;
-    double wv_hf_energy;
-    double wv_hf_cv;
-    double wv_lfhf_log_median;
-    double wv_lfhf_log_std;
-    double wv_lfhf_log_drift;
-    double resp_rate_mean;
-    double resp_rate_std_ms;
-    double beat_coverage;
+    ES_HRV_FIELDS(ES_HRV_DECLARE_C_FIELD)
 } EsHrvFeatures;
+#undef ES_HRV_DECLARE_C_FIELD
+
+/* Number of ES_HRV_FIELDS entries, and the name (snake_case) of the i-th;
+ * null outside 0..count-1. 'available' is not among them. */
+int es_hrv_field_count(void);
+const char* es_hrv_field_name(int index);
+
+/*
+ * Constants of the core that ml/ and the app also use: read them from here
+ * instead of copying them.
+ */
+typedef struct {
+    double window_seconds;            /* analysis window of the rates (12 s) */
+    double recompute_interval_ms;     /* how often the reading is recomputed */
+    double heart_min_lag_s, heart_max_lag_s; /* beat period band */
+    double resp_min_lag_s, resp_max_lag_s;   /* breath period band */
+    double min_confidence_for_reliable;
+    double hrv_window_seconds;        /* HRV window, ending with the epoch */
+    double epoch_seconds;             /* one stage epoch */
+} EsCoreConfig;
+
+/* Writes the core's constants into *out (no-op if out is null). */
+void es_core_config(EsCoreConfig* out);
 
 /*
  * Marks each beat interval as valid (1) or artifact (0): one deviating more
