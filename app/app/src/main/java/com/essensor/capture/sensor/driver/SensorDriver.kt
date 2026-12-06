@@ -57,3 +57,6 @@ enum class SignalFormat {
     /** 90 bytes of piezo samples per frame, as the ES-Sensor sends them. */
     ES_PIEZO_90,
 }
+
+/** The formats EssensorCoreBridge.feed can take today. */
+val CORE_SIGNAL_FORMATS: Set<SignalFormat> = setOf(SignalFormat.ES_PIEZO_90)

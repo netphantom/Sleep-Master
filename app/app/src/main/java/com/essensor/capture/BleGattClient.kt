@@ -115,6 +115,7 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
         clearOpQueue()
         gatt?.close()
         gatt = null
+        profile = null
         lastKeepAliveSentAt = -1L
     }
 
@@ -128,6 +129,7 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
         gatt?.disconnect()
         gatt?.close()
         gatt = null
+        profile = null
         lastKeepAliveSentAt = -1L
     }
 

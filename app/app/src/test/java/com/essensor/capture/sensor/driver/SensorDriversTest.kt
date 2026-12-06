@@ -37,7 +37,7 @@ class SensorDriversTest {
 
     @Test
     fun `every driver sends a format the core accepts`() {
-        assertTrue(SensorDrivers.all.all { it.signalFormat == SignalFormat.ES_PIEZO_90 })
+        assertTrue(SensorDrivers.all.all { it.signalFormat in CORE_SIGNAL_FORMATS })
     }
 
     @Test

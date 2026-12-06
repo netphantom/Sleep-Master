@@ -3,6 +3,8 @@ package com.essensor.capture.sensor.driver.es
 import com.essensor.capture.sensor.driver.SignalFormat
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
 
@@ -35,6 +37,17 @@ class EsSensorDriverTest {
         assertEquals(SignalFormat.ES_PIEZO_90, EsSensorDriver.signalFormat)
         val a = EsSensorDriver.newDecoder()
         val b = EsSensorDriver.newDecoder()
-        assert(a !== b)
+        assertNotSame(a, b)
+        // Half a frame fed to one decoder must not complete a frame in the other.
+        val frame = validFrame()
+        assertTrue(a.feed(frame.copyOfRange(0, 51)).isEmpty())
+        assertTrue(b.feed(frame.copyOfRange(51, frame.size)).isEmpty())
+        assertEquals(1, a.feed(frame.copyOfRange(51, frame.size)).size)
+    }
+
+    private fun validFrame(): ByteArray {
+        val body = ByteArray(97) { it.toByte() }
+        val sum = (body.sumOf { it.toInt() and 0xFF } + 0xAA + 0x64) and 0xFFFF
+        return byteArrayOf(0xAA.toByte(), 0x64) + body + byteArrayOf((sum shr 8).toByte(), sum.toByte(), 0xCC.toByte())
     }
 }

@@ -3,6 +3,7 @@ package com.essensor.capture
 import com.essensor.capture.sensor.LinkState
 import com.essensor.capture.sensor.LinkTracker
 import com.essensor.capture.sensor.SensorLink
+import com.essensor.capture.sensor.driver.CORE_SIGNAL_FORMATS
 import com.essensor.capture.sensor.driver.FrameDecoder
 import com.essensor.capture.sensor.driver.Recognised
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -330,7 +331,12 @@ class SensorConnectionService : Service(), BleCaptureListener {
     }
 
     override fun onDeviceFound(found: Recognised) {
-        if (found.driver.id != decoderDriverId) {
+        if (found.driver.signalFormat !in CORE_SIGNAL_FORMATS) {
+            // Its frames would be fed to the core as if they were ES-Sensor ones.
+            decoder = null
+            decoderDriverId = null
+            notification.update("Unsupported signal format ${found.driver.signalFormat} (${found.descriptor.model})")
+        } else if (found.driver.id != decoderDriverId) {
             decoder = found.driver.newDecoder()
             decoderDriverId = found.driver.id
         }
