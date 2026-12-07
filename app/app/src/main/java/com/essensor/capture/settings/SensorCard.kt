@@ -86,7 +86,7 @@ class SensorCardViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             while (true) {
                 val context = getApplication<Application>()
-                val granted = PermissionsUtil.required().all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+                val granted = PermissionsUtil.connection().all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
                 val bluetoothOn = BluetoothAdapter.getDefaultAdapter()?.isEnabled == true
                 _banner.value = computeConnectionCardState(granted, bluetoothOn)
                 _nowMs.value = System.currentTimeMillis()

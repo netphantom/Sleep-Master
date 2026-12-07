@@ -95,8 +95,7 @@ fun sensorRow(state: LinkState, permission: Boolean, bluetoothOn: Boolean): Sens
     else -> SensorRow.SEARCHING
 }
 
-private fun bluetoothPermissions(): List<String> =
-    PermissionsUtil.required().filter { it != notificationPermission() }
+private fun bluetoothPermissions(): List<String> = PermissionsUtil.connection().toList()
 
 private fun notificationPermission(): String? =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.POST_NOTIFICATIONS else null

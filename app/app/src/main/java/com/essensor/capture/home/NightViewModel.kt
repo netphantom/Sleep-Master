@@ -151,7 +151,7 @@ class NightViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun checkConnection() {
         val context = getApplication<Application>()
-        val permissionsGranted = PermissionsUtil.required().all {
+        val permissionsGranted = PermissionsUtil.connection().all {
             context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
         }
         val bluetoothEnabled = BluetoothAdapter.getDefaultAdapter()?.isEnabled == true

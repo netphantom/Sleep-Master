@@ -20,7 +20,7 @@ import com.essensor.capture.sensor.SensorPrefs
  */
 class MonitoringRestartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val permissionsGranted = PermissionsUtil.required().all {
+        val permissionsGranted = PermissionsUtil.connection().all {
             context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
         }
         val sensorKnown = SensorPrefs.lastKnown(context)?.sensor?.address != null

@@ -23,4 +23,13 @@ object PermissionsUtil {
         }
         return perms.toTypedArray()
     }
+
+    /**
+     * The ones scanning and connecting need: [required] without the
+     * notifications, which the foreground service runs without (its
+     * notification is just hidden). Gates starting monitoring, so a user who
+     * denied notifications is still recorded.
+     */
+    fun connection(): Array<String> =
+        required().filter { it != Manifest.permission.POST_NOTIFICATIONS }.toTypedArray()
 }
