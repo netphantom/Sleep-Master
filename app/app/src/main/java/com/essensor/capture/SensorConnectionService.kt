@@ -92,7 +92,8 @@ class SensorConnectionService : Service(), BleCaptureListener {
 
     private lateinit var client: BleGattClient
     private lateinit var store: SleepStore
-    private var coreHandle: Long = 0L
+    private lateinit var core: CoreWorker
+    private val coreThread = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "essensor-core") }
     private lateinit var stageScheduler: StageScheduler
     private val notification by lazy { ConnectionNotification(this) { currentReading(System.currentTimeMillis()) } }
     private val linkTracker by lazy { LinkTracker(this, LINK_SAVE_INTERVAL_MS) }
@@ -193,7 +194,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
             known.address?.let { client.rememberSensor(it, known.displayName) }
         }
         store = SleepStore.get(applicationContext)
-        coreHandle = EssensorCoreBridge.create()
+        core = CoreWorker(NativeCore.Jni, coreThread, { scope.launch { it.run() } }, ::onCoreReading)
         // Null when the model's assets cannot be loaded: recording goes on
         // without stages rather than taking the service down.
         val stageEngine = try {
@@ -209,7 +210,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
         sessionKeeper = SessionKeeper(store, scope, stageScheduler::trackFinal, stageScheduler::recomputeFinal)
         readingRecorder = ReadingRecorder(store, scope, System::currentTimeMillis, ::currentReading, sessionKeeper::onReading)
         epochRecorder = EpochRecorder(store, scope, System::currentTimeMillis, ::currentReading) { endMs ->
-            if (coreHandle != 0L) EssensorCoreBridge.computeHrv(coreHandle, endMs) else HrvFeatures.UNAVAILABLE
+            core.computeHrv(endMs)
         }
         // Closed sessions without current stages: recorded before this model,
         // or whose final recompute was lost to a service teardown. Orphans a
@@ -240,10 +241,8 @@ class SensorConnectionService : Service(), BleCaptureListener {
         stageScheduler.close()
         unregisterReceiver(bluetoothStateReceiver)
         client.disconnect()
-        if (coreHandle != 0L) {
-            EssensorCoreBridge.destroy(coreHandle)
-            coreHandle = 0L
-        }
+        core.close()
+        coreThread.shutdown()
         super.onDestroy()
     }
 
@@ -377,17 +376,16 @@ class SensorConnectionService : Service(), BleCaptureListener {
 
     override fun onFrame(timestampMs: Long, data: ByteArray) {
         val frames = decoder?.feed(data) ?: return
-        for (frame in frames) {
-            if (!frame.checksumOk) continue
-            EssensorCoreBridge.feed(coreHandle, frame.payload, timestampMs)
-        }
-        if (frames.isNotEmpty()) {
-            lastReading = EssensorCoreBridge.getReading(coreHandle)
-            lastFrameAtMs = timestampMs
-            silenceWatchdog.onFrameReceived(timestampMs)
-            // At most one StateFlow update a second: frames come many times a second.
-            if (linkTracker.data(timestampMs)) _reading.value = lastReading
-        }
+        // On the core's thread; the reading comes back in onCoreReading.
+        core.feed(frames.filter { it.checksumOk }.map { it.payload }, timestampMs)
+        if (frames.isNotEmpty()) silenceWatchdog.onFrameReceived(timestampMs)
+    }
+
+    private fun onCoreReading(reading: CoreReading, frameTimestampMs: Long) {
+        lastReading = reading
+        lastFrameAtMs = frameTimestampMs
+        // At most one StateFlow update a second: frames come many times a second.
+        if (linkTracker.data(frameTimestampMs)) _reading.value = lastReading
     }
 
     override fun onDisconnected(status: Int) {
@@ -398,6 +396,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
         // would silently keep appending that stale reading as if it were
         // live, and the Home UI would keep showing a "reliable" bpm from
         // before the drop.
+        core.discardPending()
         lastReading = CoreReading.EMPTY
         _reading.value = CoreReading.EMPTY
         linkTracker.dropped(System.currentTimeMillis())
