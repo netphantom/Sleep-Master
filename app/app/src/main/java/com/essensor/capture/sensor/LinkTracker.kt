@@ -19,6 +19,12 @@ class LinkTracker(private val context: Context, private val saveIntervalMs: Long
         _link.value = _link.value.copy(state = state)
     }
 
+    /** Forgets the sensor, here and in [SensorPrefs], while a new one is searched for. */
+    fun forget() {
+        _link.value = SensorLink(LinkState.SEARCHING, null, null)
+        SensorPrefs.clear(context)
+    }
+
     /** A sensor seen in the scan: keeps the firmware already read for the same device. */
     fun found(found: SensorDescriptor, nowMs: Long) {
         val previous = _link.value.sensor

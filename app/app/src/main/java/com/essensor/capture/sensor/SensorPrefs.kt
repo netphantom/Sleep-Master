@@ -25,6 +25,11 @@ object SensorPrefs {
             .apply()
     }
 
+    /** Forgets the saved sensor: the next search may pair any sensor a driver recognises. */
+    fun clear(context: Context) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
     /** The last known sensor as an idle link, or null if none was ever found. */
     fun lastKnown(context: Context): SensorLink? {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)

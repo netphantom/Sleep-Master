@@ -103,6 +103,11 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
         if (lastFound == null) lastFound = address to name
     }
 
+    /** Forgets the sensor reconnect scans look for, so the next scan may find any sensor. */
+    fun forgetSensor() {
+        lastFound = null
+    }
+
     /** Connected, connecting, or scanning: a new connection request would duplicate it. */
     val isBusy: Boolean get() = scanning || gatt != null
 

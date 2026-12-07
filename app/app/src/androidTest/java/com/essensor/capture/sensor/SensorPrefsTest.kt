@@ -9,6 +9,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -54,5 +55,14 @@ class SensorPrefsTest {
     @Test
     fun nothingSavedIsNoSensor() {
         assertNull(SensorPrefs.lastKnown(context))
+    }
+
+    @Test
+    fun clearForgetsTheSensor() {
+        val sensor = EsSensorDriver.recognise(Advertisement("ES-Sensor_34FB1B", "98:7B:F3:34:FB:1B"))!!
+        SensorPrefs.save(context, sensor, lastDataMs = 1234L)
+        SensorPrefs.clear(context)
+        assertNull(SensorPrefs.lastKnown(context))
+        assertTrue(prefs.all.isEmpty())
     }
 }

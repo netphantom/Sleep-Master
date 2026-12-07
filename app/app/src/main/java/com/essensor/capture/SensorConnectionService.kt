@@ -66,6 +66,9 @@ class SensorConnectionService : Service(), BleCaptureListener {
          * pauses unfiltered scans while the screen is off.
          */
         const val EXTRA_KNOWN_SENSOR_ONLY = "com.essensor.capture.KNOWN_SENSOR_ONLY"
+
+        /** Action: forget the saved sensor and pair the first one found (see [pairNewSensor]). */
+        const val ACTION_PAIR_NEW = "com.essensor.capture.PAIR_NEW"
     }
 
     private val binder = LocalBinder()
@@ -228,7 +231,11 @@ class SensorConnectionService : Service(), BleCaptureListener {
         startForeground(ConnectionNotification.ID, notification.build())
         // A null intent is Android restarting the sticky service, at any hour:
         // like a reboot, nobody is looking, so only the saved sensor.
-        startConnection(knownSensorOnly = intent?.getBooleanExtra(EXTRA_KNOWN_SENSOR_ONLY, false) ?: true)
+        if (intent?.action == ACTION_PAIR_NEW) {
+            pairNewSensor()
+        } else {
+            startConnection(knownSensorOnly = intent?.getBooleanExtra(EXTRA_KNOWN_SENSOR_ONLY, false) ?: true)
+        }
         return START_STICKY
     }
 
@@ -267,6 +274,19 @@ class SensorConnectionService : Service(), BleCaptureListener {
         }
         notification.update("Scanning...")
         client.startScan(reconnect = knownSensorOnly)
+    }
+
+    /**
+     * The user asked for a new sensor: drops the link, forgets the saved
+     * sensor and searches wide; the first sensor a driver recognises is
+     * connected and saved. The old one stays forgotten even if the search
+     * then finds nothing, since the person asked to replace it.
+     */
+    fun pairNewSensor() {
+        client.disconnect()
+        client.forgetSensor()
+        linkTracker.forget()
+        startConnection(knownSensorOnly = false)
     }
 
     /**
