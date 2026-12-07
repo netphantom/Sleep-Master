@@ -17,14 +17,24 @@ package com.essensor.capture
  * change corroborated by plausible HR/RR reliability) only ever opens a
  * candidate window; the "sustaining" trigger (reliability alone) governs
  * whether that window holds for the full debounce period once open.
+ *
+ * Second way in: reliability held without a break for
+ * [sustainedStartMs] opens a session too, starting at the first reading of
+ * that run. It covers a person already lying still when monitoring starts,
+ * or whose movement fell between two 60 s samples. Longer than the debounce,
+ * so it stays the fallback for noise that only looks plausible. After
+ * [reset] (the user's Stop: "I'm up") it waits for one implausible reading
+ * first, so staying in bed after Stop does not reopen a session by itself.
  */
 class SessionDetector(
     private val debounceMs: Long = DEFAULT_DEBOUNCE_MS,
+    private val sustainedStartMs: Long = DEFAULT_SUSTAINED_START_MS,
     private val onSessionStarted: (startMs: Long) -> Unit,
     private val onSessionEnded: (startMs: Long, endMs: Long) -> Unit,
 ) {
     companion object {
         const val DEFAULT_DEBOUNCE_MS = 10 * 60 * 1000L
+        const val DEFAULT_SUSTAINED_START_MS = 20 * 60 * 1000L
     }
 
     private enum class State { IDLE, CANDIDATE_START, ACTIVE, CANDIDATE_END }
@@ -35,10 +45,18 @@ class SessionDetector(
     private var lastTriggerMs = 0L
     private var previousMovementActive: Boolean? = null
 
+    /** First reading of the current unbroken run of plausible readings, if any. */
+    private var plausibleRunStartMs: Long? = null
+
+    /** False after [reset] until an implausible reading: only then may a sustained run open a session. */
+    private var sustainedArmed = true
+
     /** Forgets any session or candidate: the caller closed the session itself. */
     fun reset() {
         state = State.IDLE
         previousMovementActive = null
+        plausibleRunStartMs = null
+        sustainedArmed = false
     }
 
     fun onReading(reading: SleepReading) {
@@ -47,10 +65,18 @@ class SessionDetector(
 
         val plausible = reading.heartRateReliable || reading.respRateReliable
         val edgeTrigger = movementChanged && plausible
+        if (plausible) {
+            if (plausibleRunStartMs == null) plausibleRunStartMs = reading.timestampMs
+        } else {
+            plausibleRunStartMs = null
+            sustainedArmed = true
+        }
 
         when (state) {
             State.IDLE -> {
-                if (edgeTrigger) {
+                if (startIfSustained(reading.timestampMs)) {
+                    // Opened by the sustained run.
+                } else if (edgeTrigger) {
                     state = State.CANDIDATE_START
                     candidateWindowStartMs = reading.timestampMs
                 }
@@ -58,6 +84,8 @@ class SessionDetector(
             State.CANDIDATE_START -> {
                 if (!plausible) {
                     state = State.IDLE
+                } else if (startIfSustained(reading.timestampMs)) {
+                    // A run older than the edge: the session starts with the run.
                 } else if (reading.timestampMs - candidateWindowStartMs >= debounceMs) {
                     sessionStartMs = candidateWindowStartMs
                     lastTriggerMs = reading.timestampMs
@@ -83,5 +111,16 @@ class SessionDetector(
                 }
             }
         }
+    }
+
+    /** Opens the session at the start of the plausible run, if that run is armed and long enough. */
+    private fun startIfSustained(nowMs: Long): Boolean {
+        val runStart = plausibleRunStartMs ?: return false
+        if (!sustainedArmed || nowMs - runStart < sustainedStartMs) return false
+        sessionStartMs = runStart
+        lastTriggerMs = nowMs
+        state = State.ACTIVE
+        onSessionStarted(sessionStartMs)
+        return true
     }
 }

@@ -92,13 +92,81 @@ class SessionDetectorTest {
     }
 
     @Test
-    fun `plausible reliability without a movement edge never opens a candidate-start window`() {
+    fun `plausible reliability without a movement edge opens no session within 20 minutes`() {
         val detector = newDetector()
-        detector.onReading(reading(timestampMs = 0L, movementActive = false, heartRateReliable = true))
-        for (i in 1..20) {
+        for (i in 0..19) {
             detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, heartRateReliable = true))
         }
         assertTrue(startEvents.isEmpty())
+    }
+
+    @Test
+    fun `plausible reliability held 20 minutes without a movement edge opens a session at the start of the run`() {
+        val detector = newDetector()
+        detector.onReading(reading(timestampMs = 0L, movementActive = false))
+        for (i in 1..21) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, respRateReliable = true))
+        }
+        assertEquals(listOf(60_000L), startEvents)
+    }
+
+    @Test
+    fun `a session opened by a sustained run ends like any other`() {
+        val detector = newDetector()
+        for (i in 0..20) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, heartRateReliable = true))
+        }
+        for (i in 21..31) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false))
+        }
+        assertEquals(listOf(0L), startEvents)
+        assertEquals(listOf(0L to 60_000L * 20), endEvents)
+    }
+
+    @Test
+    fun `an implausible reading restarts the sustained run`() {
+        val detector = newDetector()
+        for (i in 0..15) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, heartRateReliable = true))
+        }
+        detector.onReading(reading(timestampMs = 60_000L * 16, movementActive = false))
+        for (i in 17..35) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, heartRateReliable = true))
+        }
+        assertTrue(startEvents.isEmpty())
+        detector.onReading(reading(timestampMs = 60_000L * 37, movementActive = false, heartRateReliable = true))
+        assertEquals(listOf(60_000L * 17), startEvents)
+    }
+
+    @Test
+    fun `a candidate opened late in a sustained run starts the session with the run`() {
+        val detector = newDetector()
+        for (i in 0..14) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, heartRateReliable = true))
+        }
+        // Movement edge at minute 15 opens a candidate; the run reaches 20 minutes first.
+        for (i in 15..20) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, heartRateReliable = true))
+        }
+        assertEquals(listOf(0L), startEvents)
+    }
+
+    @Test
+    fun `after a stop a sustained run opens nothing until an implausible reading`() {
+        val detector = newDetector()
+        confirmSession(detector)
+        detector.reset()
+        // Still in bed after Stop: no movement edge, reliability held.
+        for (i in 12..60) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, heartRateReliable = true))
+        }
+        assertEquals(listOf(60_000L), startEvents)
+        // Up and back in bed: the run counts again.
+        detector.onReading(reading(timestampMs = 60_000L * 61, movementActive = true))
+        for (i in 62..82) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, heartRateReliable = true))
+        }
+        assertEquals(listOf(60_000L, 60_000L * 62), startEvents)
     }
 
     @Test
