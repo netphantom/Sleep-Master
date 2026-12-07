@@ -35,6 +35,9 @@ class SessionDetector(
     companion object {
         const val DEFAULT_DEBOUNCE_MS = 10 * 60 * 1000L
         const val DEFAULT_SUSTAINED_START_MS = 20 * 60 * 1000L
+
+        /** Readings come every 60 s: a longer silence breaks a plausible run. */
+        const val MAX_RUN_GAP_MS = 3 * 60 * 1000L
     }
 
     private enum class State { IDLE, CANDIDATE_START, ACTIVE, CANDIDATE_END }
@@ -51,12 +54,15 @@ class SessionDetector(
     /** False after [reset] until an implausible reading: only then may a sustained run open a session. */
     private var sustainedArmed = true
 
+    private var lastReadingMs: Long? = null
+
     /** Forgets any session or candidate: the caller closed the session itself. */
     fun reset() {
         state = State.IDLE
         previousMovementActive = null
         plausibleRunStartMs = null
         sustainedArmed = false
+        lastReadingMs = null
     }
 
     fun onReading(reading: SleepReading) {
@@ -65,6 +71,9 @@ class SessionDetector(
 
         val plausible = reading.heartRateReliable || reading.respRateReliable
         val edgeTrigger = movementChanged && plausible
+        val gap = lastReadingMs?.let { reading.timestampMs - it > MAX_RUN_GAP_MS } ?: false
+        lastReadingMs = reading.timestampMs
+        if (gap) plausibleRunStartMs = null
         if (plausible) {
             if (plausibleRunStartMs == null) plausibleRunStartMs = reading.timestampMs
         } else {
@@ -87,7 +96,10 @@ class SessionDetector(
                 } else if (startIfSustained(reading.timestampMs)) {
                     // A run older than the edge: the session starts with the run.
                 } else if (reading.timestampMs - candidateWindowStartMs >= debounceMs) {
-                    sessionStartMs = candidateWindowStartMs
+                    // From the start of the plausible run the edge came in, so
+                    // an early turn does not start the session later than none.
+                    val runStart = plausibleRunStartMs
+                    sessionStartMs = if (sustainedArmed && runStart != null) minOf(runStart, candidateWindowStartMs) else candidateWindowStartMs
                     lastTriggerMs = reading.timestampMs
                     state = State.ACTIVE
                     onSessionStarted(sessionStartMs)

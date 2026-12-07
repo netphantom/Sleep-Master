@@ -14,7 +14,9 @@ import com.essensor.capture.sensor.SensorPrefs
  * user opens Notte, so a night would go unrecorded. Only with a saved sensor
  * and the permissions granted; the scan looks for that sensor alone, which
  * Android does not pause with the screen off. Bluetooth still off at boot is
- * fine: the service scans when it comes on.
+ * fine: the silence watchdog waits while it is off, and the service scans
+ * when it comes on. A screen asking for a connection widens the scan, in case
+ * the saved sensor was replaced.
  */
 class MonitoringRestartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

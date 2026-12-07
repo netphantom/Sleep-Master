@@ -72,6 +72,9 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
     private var lastKeepAliveSentAt = -1L
     private var scanning = false
 
+    /** The running scan looks only for [lastFound]. */
+    private var scanningForKnown = false
+
     private val opQueue = ArrayDeque<() -> Unit>()
     private var opInFlight = false
 
@@ -118,6 +121,7 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
         listener.onStatus("Scanning...")
         scanning = true
         val filters = scanFilters(reconnect)
+        scanningForKnown = reconnect && lastFound != null
         if (filters == null) {
             scanner.startScan(scanCallback)
         } else {
@@ -147,7 +151,19 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
     fun stopScan() {
         if (!scanning) return
         scanning = false
+        scanningForKnown = false
         adapter.bluetoothLeScanner?.stopScan(scanCallback)
+    }
+
+    /**
+     * Widens a scan that looks only for the saved sensor into the drivers'
+     * scan, e.g. when a screen asks for a connection: the saved sensor may
+     * have been replaced. Nothing changes while connected or not scanning.
+     */
+    fun widenScan() {
+        if (!scanning || !scanningForKnown || gatt != null) return
+        stopScan()
+        startScan(reconnect = false)
     }
 
     /**
@@ -157,6 +173,7 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
      */
     fun onBluetoothOff() {
         scanning = false
+        scanningForKnown = false
         clearOpQueue()
         gatt?.close()
         gatt = null

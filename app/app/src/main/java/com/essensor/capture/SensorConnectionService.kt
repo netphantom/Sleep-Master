@@ -100,7 +100,14 @@ class SensorConnectionService : Service(), BleCaptureListener {
     private lateinit var epochRecorder: EpochRecorder
 
     private fun checkLiveness() {
-        if (silenceWatchdog.isSilent(System.currentTimeMillis())) {
+        val nowMs = System.currentTimeMillis()
+        // Bluetooth off: silence is expected, and the receiver scans when it
+        // comes back on. Stopping here would leave nothing to restart monitoring.
+        if (BluetoothAdapter.getDefaultAdapter()?.isEnabled != true) {
+            silenceWatchdog.reset(nowMs)
+            return
+        }
+        if (silenceWatchdog.isSilent(nowMs)) {
             notification.update("Sensor silent, disconnected")
             // Outside the monitoring job this tick belongs to, which the stop cancels.
             scope.launch { stopConnection() }
@@ -218,7 +225,9 @@ class SensorConnectionService : Service(), BleCaptureListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(ConnectionNotification.ID, notification.build())
-        startConnection(knownSensorOnly = intent?.getBooleanExtra(EXTRA_KNOWN_SENSOR_ONLY, false) == true)
+        // A null intent is Android restarting the sticky service, at any hour:
+        // like a reboot, nobody is looking, so only the saved sensor.
+        startConnection(knownSensorOnly = intent?.getBooleanExtra(EXTRA_KNOWN_SENSOR_ONLY, false) ?: true)
         return START_STICKY
     }
 
@@ -252,7 +261,11 @@ class SensorConnectionService : Service(), BleCaptureListener {
             epochRecorder.open()
         }
         reconnectPolicy.onExplicitConnectRequested()
-        if (client.isBusy) return
+        if (client.isBusy) {
+            // A screen asking while a reboot's scan looks for the saved sensor only.
+            if (!knownSensorOnly) client.widenScan()
+            return
+        }
         notification.update("Scanning...")
         client.startScan(reconnect = knownSensorOnly)
     }

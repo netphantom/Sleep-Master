@@ -197,4 +197,32 @@ class SessionDetectorTest {
         // The movement edge at minute 31 (true -> false) opens the candidate.
         assertEquals(listOf(60_000L, 60_000L * 31), startEvents)
     }
+
+    @Test
+    fun `an early movement edge starts the session with the plausible run it came in`() {
+        val detector = newDetector()
+        for (i in 0..4) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, heartRateReliable = true))
+        }
+        // Edge at minute 5, confirmed by the debounce at minute 15.
+        for (i in 5..15) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, heartRateReliable = true))
+        }
+        assertEquals(listOf(0L), startEvents)
+    }
+
+    @Test
+    fun `a gap of more than 3 minutes between readings breaks the sustained run`() {
+        val detector = newDetector()
+        for (i in 0..10) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, heartRateReliable = true))
+        }
+        // Silence from minute 10 to minute 15, then plausible again.
+        for (i in 15..34) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, heartRateReliable = true))
+        }
+        assertTrue(startEvents.isEmpty())
+        detector.onReading(reading(timestampMs = 60_000L * 35, movementActive = false, heartRateReliable = true))
+        assertEquals(listOf(60_000L * 15), startEvents)
+    }
 }
