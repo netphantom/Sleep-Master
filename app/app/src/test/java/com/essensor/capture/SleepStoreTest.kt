@@ -1,7 +1,7 @@
 package com.essensor.capture
 
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -14,6 +14,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -60,9 +61,14 @@ class SleepStoreTest {
             if (inBlock.get() != 0) closedUnderAUse.set(true)
             closed.set(true)
         })
+        // Own threads, not Dispatchers.Default: the workers never suspend, and
+        // on a 2-core CI runner they would take every Default thread and the
+        // close below could never run.
+        val workerPool = Executors.newFixedThreadPool(8).asCoroutineDispatcher()
+        val closerThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         // Workers keep using the store until it refuses them.
         val workers = List(8) {
-            launch(Dispatchers.Default) {
+            launch(workerPool) {
                 while (true) {
                     try {
                         threaded.use {
@@ -81,8 +87,10 @@ class SleepStoreTest {
             }
         }
         while (done.get() < 200) Thread.yield()
-        withContext(Dispatchers.Default) { threaded.closeForMove() }
+        withContext(closerThread) { threaded.closeForMove() }
         workers.joinAll()
+        workerPool.close()
+        closerThread.close()
         assertTrue(closed.get())
         assertFalse("closed while a block ran", closedUnderAUse.get())
         assertFalse("a block ran after or across the close", blockAfterClose.get())
