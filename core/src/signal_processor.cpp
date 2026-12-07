@@ -21,6 +21,9 @@ constexpr size_t kWindowSamples = static_cast<size_t>(kWindowSeconds * kFsChanne
 // a service restart: the samples and intervals before it must not be joined
 // to the ones after it (spec, error handling).
 constexpr uint64_t kFrameGapResetMs = 5000;
+// A frame this much older than the last one means the wall clock was set back
+// (the same tolerance as MovementGate's): arrival jitter stays well under it.
+constexpr uint64_t kClockSetBackMs = 1000;
 
 // Enough to cover the 270 s window at the top of each band (171 bpm -> 770
 // beats, 36 breaths/min -> 162 breaths); must match the buffers in the header.
@@ -82,7 +85,14 @@ bool SignalProcessor::feed(const uint8_t* payload90, size_t payload_len, uint64_
     }
     if (payload_len != 90) return false;
 
-    if (has_last_frame_ && timestamp_ms > last_frame_ms_ + kFrameGapResetMs) {
+    const bool clock_set_back = has_last_frame_ && timestamp_ms + kClockSetBackMs < last_frame_ms_;
+    if (clock_set_back) {
+        // Times are kept relative to the first frame: start them again from
+        // here, so nothing before the jump is mixed with what comes after and
+        // the relative time cannot underflow. The buffers are cleared below.
+        first_timestamp_ms_ = timestamp_ms;
+    }
+    if (clock_set_back || (has_last_frame_ && timestamp_ms > last_frame_ms_ + kFrameGapResetMs)) {
         channel_a_.clear();
         heart_intervals_.reset();
         breath_intervals_.reset();

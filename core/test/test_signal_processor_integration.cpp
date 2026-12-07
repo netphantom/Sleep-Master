@@ -470,6 +470,61 @@ TEST(SignalProcessorIntegration, AJumpBetweenFramesDropsTheReliability) {
     EXPECT_FALSE(after.resp_rate_reliable);
 }
 
+// A wall clock set back (time zone fix, manual change, network time)
+// must not stop the recomputes until the clock catches up again. Synthetic
+// frames: only the reading's timestamp is checked, which every recompute sets.
+TEST(SignalProcessorIntegration, AClockSetBackKeepsRecomputing) {
+    EsCoreHandle* handle = es_core_create();
+    const std::array<uint8_t, 90> payload{};
+    const uint64_t t0 = 10'000'000;
+    for (uint64_t ts = t0; ts <= t0 + 20000; ts += 120) es_core_feed(handle, payload.data(), 90, ts);
+
+    // One hour back, also before the first frame ever seen.
+    const uint64_t back = t0 - 3'600'000;
+    uint64_t last = back;
+    for (uint64_t ts = back; ts <= back + 20000; ts += 120) {
+        es_core_feed(handle, payload.data(), 90, ts);
+        last = ts;
+    }
+    EsCoreReading r;
+    es_core_get_reading(handle, &r);
+    es_core_destroy(handle);
+
+    EXPECT_GE(r.timestamp_ms, back);
+    EXPECT_LE(r.timestamp_ms, last);
+}
+
+// After a clock set back the window fills again from the new time and
+// the reading becomes reliable again (the capture is 32 s: no HRV window).
+TEST(SignalProcessorIntegration, AClockSetBackBecomesReliableAgain) {
+    if (!fixture_exists("quiet_59_63bpm.csv")) GTEST_SKIP() << "fixture not present, see research/README.md";
+
+    EsCoreHandle* handle = es_core_create();
+    const auto feed_at = [&](uint64_t offset_ms) {
+        std::ifstream file(fixture_path("quiet_59_63bpm.csv"));
+        std::string line;
+        uint64_t last = 0;
+        while (std::getline(file, line)) {
+            if (line.empty()) continue;
+            const size_t comma = line.find(',');
+            last = offset_ms + std::stoull(line.substr(0, comma));
+            const std::array<uint8_t, 90> payload = hex_to_payload(line.substr(comma + 1));
+            es_core_feed(handle, payload.data(), 90, last);
+        }
+        return last;
+    };
+    feed_at(7'200'000);
+    // The same capture again, one hour earlier on the clock.
+    const uint64_t last = feed_at(3'600'000);
+    EsCoreReading r;
+    es_core_get_reading(handle, &r);
+    es_core_destroy(handle);
+
+    EXPECT_GE(r.timestamp_ms, 3'600'000u);
+    EXPECT_LE(r.timestamp_ms, last);
+    EXPECT_TRUE(r.heart_rate_reliable);
+}
+
 // The header promises the most recent samples when capacity is short.
 TEST(SignalProcessorIntegration, ShortFilteredSignalCopyKeepsTheNewestSamples) {
     if (!fixture_exists("apnea_4_positions.csv")) GTEST_SKIP() << "fixture not present, see research/README.md";
