@@ -51,7 +51,7 @@ def test_parse_profusion_xml_accepts_the_declared_30s_epoch_length():
     assert len(parse_profusion_xml(xml)) == 6
 
 
-@pytest.mark.parametrize("stage", ["<SleepStage/>", "<SleepStage> </SleepStage>", "<SleepStage>W</SleepStage>"])
+@pytest.mark.parametrize("stage", ["<SleepStage/>", "<SleepStage> </SleepStage>", "<SleepStage>W</SleepStage>", "<SleepStage>²</SleepStage>"])
 def test_parse_profusion_xml_rejects_an_empty_or_non_numeric_stage_with_a_value_error(stage):
     # ValueError is what train.py skips a subject for; anything else stops the run.
     xml = f"<CMPStudyConfig><SleepStages><SleepStage>0</SleepStage>{stage}</SleepStages></CMPStudyConfig>"

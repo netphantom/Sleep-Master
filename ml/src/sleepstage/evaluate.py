@@ -35,6 +35,8 @@ def evaluate(y_true: np.ndarray, y_pred: np.ndarray, n_classes: int = 4) -> Eval
     if y_true.shape != y_pred.shape:
         raise ValueError(f"y_true has shape {y_true.shape}, y_pred {y_pred.shape}")
     for name, labels in (("y_true", y_true), ("y_pred", y_pred)):
+        if labels.size and not np.issubdtype(labels.dtype, np.integer):
+            raise ValueError(f"{name} must hold integer class labels, not {labels.dtype}")
         if labels.size and (labels.min() < 0 or labels.max() >= n_classes):
             raise ValueError(f"{name} has labels outside 0..{n_classes - 1}")
     confusion = np.zeros((n_classes, n_classes), dtype=np.int64)

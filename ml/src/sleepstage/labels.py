@@ -9,6 +9,7 @@ map_to_four_class() deliberately rejects (None -> the epoch is dropped).
 Observed distribution: Wake 42.9%, N1 7.4%, N2 32.8%, N3 6.4%, N4 0.0%,
 REM 10.5%."""
 
+import re
 from enum import IntEnum
 from xml.etree import ElementTree
 
@@ -51,7 +52,7 @@ def parse_profusion_xml(xml_text: str, epoch_seconds: int = EPOCH_SECONDS) -> li
         text = (node.text or "").strip()
         # ValueError, like a wrong EpochLength: train.py skips the subject and
         # says why, instead of the whole run stopping on one bad file.
-        if not text.isdigit():
+        if not re.fullmatch(r"[0-9]+", text):
             raise ValueError(f"SleepStage {i} is {text!r}, not a stage code")
         codes.append((i, int(text)))
     return codes

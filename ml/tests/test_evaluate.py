@@ -62,3 +62,10 @@ def test_evaluation_report_is_frozen():
     report = evaluate(np.array([0, 1]), np.array([0, 1]))
     with pytest.raises(dataclasses.FrozenInstanceError):
         report.accuracy = 0.0
+
+
+def test_evaluate_rejects_float_labels():
+    import pytest
+
+    with pytest.raises(ValueError, match="integer"):
+        evaluate(np.array([0, 1]), np.array([0.0, float("nan")]))

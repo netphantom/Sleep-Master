@@ -52,10 +52,12 @@ object StorageMover {
                         src.copyTo(File(newFile.parentFile, newFile.name + suffix), overwrite = true)
                     }
                 }
+                // The new place is recorded before the old copy goes: a failure
+                // here still finds the database where it was.
+                StoragePrefs.setStorageLocation(app, newLocation)
                 listOf("", "-wal", "-shm").forEach { suffix ->
                     File(oldFile.parentFile, oldFile.name + suffix).delete()
                 }
-                StoragePrefs.setStorageLocation(app, newLocation)
             },
             reopen = { SleepStore.get(app).reopenAfterFailedMove() },
         )

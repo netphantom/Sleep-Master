@@ -375,8 +375,11 @@ class SensorConnectionService : Service(), BleCaptureListener {
     override fun onFrame(timestampMs: Long, data: ByteArray) {
         val frames = decoder?.feed(data) ?: return
         // On the core's thread; the reading comes back in onCoreReading.
-        core.feed(frames.filter { it.checksumOk }.map { it.payload }, timestampMs)
-        if (frames.isNotEmpty()) silenceWatchdog.onFrameReceived(timestampMs)
+        val good = frames.filter { it.checksumOk }.map { it.payload }
+        core.feed(good, timestampMs)
+        // Only good frames count as the sensor being alive: one that sends
+        // nothing but corrupt frames is dropped and reconnected like a silent one.
+        if (good.isNotEmpty()) silenceWatchdog.onFrameReceived(timestampMs)
     }
 
     private fun onCoreReading(reading: CoreReading, frameTimestampMs: Long) {
