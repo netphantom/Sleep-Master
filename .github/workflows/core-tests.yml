@@ -24,7 +24,7 @@ jobs:
     # A hung test stops here, not at GitHub's 6 h limit.
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install build tools
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libgtest-dev
       - name: Configure
@@ -40,7 +40,7 @@ jobs:
   #   name: iOS build (Xcode)
   #   runs-on: macos-latest
   #   steps:
-  #     - uses: actions/checkout@v4
+  #     - uses: actions/checkout@v7
   #     - run: cmake -G Xcode -B build-ios -S core -DCMAKE_TOOLCHAIN_FILE=ios.toolchain.cmake
   #     - run: cmake --build build-ios
 
@@ -49,8 +49,8 @@ jobs:
   #   name: Android NDK build
   #   runs-on: ubuntu-latest
   #   steps:
-  #     - uses: actions/checkout@v4
-  #     - uses: actions/setup-java@v4
+  #     - uses: actions/checkout@v7
+  #     - uses: actions/setup-java@v6
   #       with:
   #         distribution: temurin
   #         java-version: "17"
