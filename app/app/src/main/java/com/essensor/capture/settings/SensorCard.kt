@@ -1,17 +1,16 @@
 package com.essensor.capture.settings
 
 import android.app.Application
-import com.essensor.capture.isBluetoothOn
 import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -24,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.essensor.capture.PermissionsUtil
@@ -36,12 +36,14 @@ import com.essensor.capture.home.MutedText
 import com.essensor.capture.home.NightBanner
 import com.essensor.capture.home.SensorStatusLine
 import com.essensor.capture.home.computeConnectionCardState
+import com.essensor.capture.isBluetoothOn
 import com.essensor.capture.sensor.LinkState
 import com.essensor.capture.sensor.SensorLink
 import com.essensor.capture.sensor.SensorPrefs
 import com.essensor.capture.sensor.SensorServiceBinding
 import com.essensor.capture.ui.components.GlassCard
 import com.essensor.capture.ui.theme.NightPalette
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,6 +70,14 @@ fun lastDataLabel(nowMs: Long, lastDataMs: Long?): LastDataAge {
         else -> LastDataAge.Days(seconds / 86_400)
     }
 }
+
+/**
+ * What the card shows: the live link, except that a service that has not
+ * looked yet (idle, no sensor) keeps the saved sensor on screen. Past idle,
+ * a link without a sensor means there is none: it was forgotten.
+ */
+fun cardLink(saved: SensorLink, live: SensorLink): SensorLink =
+    if (live.sensor == null && live.state == LinkState.IDLE) live.copy(sensor = saved.sensor, lastDataMs = saved.lastDataMs) else live
 
 /**
  * Whether a night is being recorded, or null when the database cannot say:
@@ -109,13 +119,21 @@ class SensorCardViewModel(application: Application) : AndroidViewModel(applicati
     init {
         viewModelScope.launch {
             binding.link.filterNotNull().collect { live ->
-                // The service knows the state; keep the saved sensor when it has not seen one yet,
-                // unless it is searching without one: then the sensor was just forgotten.
-                val forgotten = live.sensor == null && live.state == LinkState.SEARCHING
-                _link.value = if (live.sensor == null && !forgotten) live.copy(sensor = _link.value.sensor, lastDataMs = _link.value.lastDataMs) else live
+                _link.value = cardLink(_link.value, live)
             }
         }
-        viewModelScope.launch {
+    }
+
+    private var pollJob: Job? = null
+
+    /**
+     * Polls every second while the card is on screen: not from the back
+     * stack (where it would query the database during a storage move) nor
+     * with the app in the background.
+     */
+    fun onScreenStarted() {
+        if (pollJob != null) return
+        pollJob = viewModelScope.launch {
             while (true) {
                 val context = getApplication<Application>()
                 val granted = PermissionsUtil.connection().all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
@@ -128,6 +146,11 @@ class SensorCardViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun onScreenStopped() {
+        pollJob?.cancel()
+        pollJob = null
+    }
+
     override fun onCleared() = binding.close()
 }
 
@@ -137,6 +160,10 @@ fun SensorCard(onPairClick: () -> Unit, viewModel: SensorCardViewModel = viewMod
     val banner by viewModel.banner.collectAsState()
     val now by viewModel.nowMs.collectAsState()
     val sessionOngoing by viewModel.sessionOngoing.collectAsState()
+    LifecycleStartEffect(viewModel) {
+        viewModel.onScreenStarted()
+        onStopOrDispose { viewModel.onScreenStopped() }
+    }
     Column {
         NightBanner(banner)
         if (banner != ConnectionCardState.Active) Spacer(Modifier.height(12.dp))

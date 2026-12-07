@@ -24,16 +24,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.essensor.capture.R
 import com.essensor.capture.SensorConnectionService
 import com.essensor.capture.SleepStore
+import com.essensor.capture.home.MutedText
 import com.essensor.capture.onboarding.SensorChecklist
 import com.essensor.capture.sensor.SensorLink
 import com.essensor.capture.sensor.SensorServiceBinding
 import com.essensor.capture.ui.theme.NightPalette
-import com.essensor.capture.home.MutedText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -56,11 +57,40 @@ fun pairDecision(alreadySent: Boolean, bluetoothGranted: Boolean, sessionOngoing
     else -> PairDecision.SEND
 }
 
+/**
+ * One pair request per screen, ever: [alreadySent] comes back from the saved
+ * state after process death, and a request made while another is still
+ * reading the database waits instead of sending twice (a second forget would
+ * drop a sensor being connected). Main-thread only, like the ViewModel that
+ * owns it. [onSent] saves the flag.
+ */
+class PairRequest(alreadySent: Boolean, private val onSent: () -> Unit) {
+    private var sent = alreadySent
+    private var checking = false
+
+    suspend fun request(sessionOngoing: suspend () -> Boolean?, send: () -> Unit): PairDecision {
+        if (sent || checking) return PairDecision.WAIT
+        checking = true
+        try {
+            // Unknown (the database is being moved) counts as a night: nothing changes.
+            val decision = pairDecision(alreadySent = false, bluetoothGranted = true, sessionOngoing = sessionOngoing() ?: true)
+            if (decision == PairDecision.SEND) {
+                sent = true
+                onSent()
+                send()
+            }
+            return decision
+        } finally {
+            checking = false
+        }
+    }
+}
+
 /** Asks the service, once, to forget the saved sensor and pair a new one; follows the search. */
-class SensorPairViewModel(application: Application) : AndroidViewModel(application) {
+class SensorPairViewModel(application: Application, private val state: SavedStateHandle) : AndroidViewModel(application) {
     private val binding = SensorServiceBinding(application, viewModelScope, create = true)
-    // In the ViewModel, so a rotation does not ask again.
-    private var sent = false
+    // In the saved state, so neither a rotation nor a restored process asks again.
+    private val request = PairRequest(alreadySent = state[SENT] ?: false) { state[SENT] = true }
 
     private val _refused = MutableStateFlow(false)
 
@@ -71,28 +101,29 @@ class SensorPairViewModel(application: Application) : AndroidViewModel(applicati
         .map { it ?: SensorLink.NONE }
         .stateIn(viewModelScope, SharingStarted.Eagerly, SensorLink.NONE)
 
+    init {
+        // Restored after the request went out: follow the search it started.
+        if (state[SENT] ?: false) binding.bind()
+    }
+
     /** Called once the Bluetooth permission is there. Re-checks the session: one may have opened since the button showed. */
     fun pairOnce() {
         viewModelScope.launch {
             val context = getApplication<Application>()
-            // Unknown (the database is being moved) counts as a night: nothing changes.
-            val ongoing = sessionOngoing(SleepStore.get(context)) ?: true
-            when (pairDecision(sent, bluetoothGranted = true, sessionOngoing = ongoing)) {
-                PairDecision.WAIT -> return@launch
-                PairDecision.REFUSED_NIGHT -> {
-                    _refused.value = true
-                    return@launch
-                }
-                PairDecision.SEND -> Unit
+            val decision = request.request(sessionOngoing = { sessionOngoing(SleepStore.get(context)) }) {
+                val intent = Intent(context, SensorConnectionService::class.java).setAction(SensorConnectionService.ACTION_PAIR_NEW)
+                ContextCompat.startForegroundService(context, intent)
+                binding.bind()
             }
-            sent = true
-            val intent = Intent(context, SensorConnectionService::class.java).setAction(SensorConnectionService.ACTION_PAIR_NEW)
-            ContextCompat.startForegroundService(context, intent)
-            binding.bind()
+            if (decision == PairDecision.REFUSED_NIGHT) _refused.value = true
         }
     }
 
     override fun onCleared() = binding.close()
+
+    private companion object {
+        const val SENT = "pairRequestSent"
+    }
 }
 
 /** Settings → Search and pair: forgets the saved sensor and pairs the first one found. */

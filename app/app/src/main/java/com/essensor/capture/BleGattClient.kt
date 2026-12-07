@@ -281,11 +281,18 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
      * closed client gets no STATE_DISCONNECTED callback, hence the direct call.
      */
     private fun dropConnection(g: BluetoothGatt, reason: String, status: Int) {
+        if (gatt !== g) {
+            // A late callback of a link already dropped (e.g. a sensor just
+            // forgotten): close it, but leave the current link, its queue and
+            // the reconnect logic alone.
+            g.close()
+            return
+        }
         listener.onStatus("$reason (status=$status), reconnecting")
         clearOpQueue()
         g.disconnect()
         g.close()
-        if (gatt === g) gatt = null
+        gatt = null
         lastKeepAliveSentAt = -1L
         listener.onDisconnected(status)
     }

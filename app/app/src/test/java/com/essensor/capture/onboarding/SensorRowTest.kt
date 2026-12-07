@@ -1,10 +1,10 @@
 package com.essensor.capture.onboarding
 
-import com.essensor.capture.sensor.LinkState
-import org.junit.Assert.assertEquals
 import com.essensor.capture.R
+import com.essensor.capture.sensor.LinkState
 import com.essensor.capture.sensor.driver.Advertisement
 import com.essensor.capture.sensor.driver.es.EsSensorDriver
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
