@@ -132,3 +132,13 @@ def test_apply_noise_leaves_the_not_available_sentinel_alone():
         bpm, variability_ms, _, _ = apply_noise(0.0, 0.0, 0.0, profile, rng)
         assert bpm == 0.0
         assert variability_ms == 0.0
+
+
+def test_replay_stops_on_a_frame_the_core_refuses(tmp_path, monkeypatch):
+    from sleepstage import beat_detector_ffi, noise_injection
+
+    csv = tmp_path / "capture.csv"
+    csv.write_text("0," + "00" * 90 + "\n", encoding="ascii")
+    monkeypatch.setattr(beat_detector_ffi.CoreSession, "feed", lambda self, payload, ts: -2)
+    with pytest.raises(ValueError, match="refused the frame at 0 ms"):
+        noise_injection._replay_epochs(csv)

@@ -112,7 +112,11 @@ def _replay_epochs(csv_path: Path) -> list[_EpochStats]:
 
     with beat_detector_ffi.CoreSession() as session:
         for timestamp_ms, payload in beat_detector_ffi.read_payload_csv(csv_path):
-            session.feed(payload, timestamp_ms)
+            status = session.feed(payload, timestamp_ms)
+            if status != 0:
+                # read_payload_csv only yields full payloads: a refusal means
+                # the core and this reader disagree, which must not pass silently.
+                raise ValueError(f"{csv_path}: the core refused the frame at {timestamp_ms} ms (status {status})")
             if next_poll_ms is None:
                 next_poll_ms = timestamp_ms + POLL_INTERVAL_MS
             while timestamp_ms >= next_poll_ms:

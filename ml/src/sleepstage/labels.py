@@ -46,7 +46,15 @@ def parse_profusion_xml(xml_text: str, epoch_seconds: int = EPOCH_SECONDS) -> li
     if declared is not None and declared.text and int(declared.text.strip()) != epoch_seconds:
         raise ValueError(f"EpochLength is {declared.text.strip()}s, expected {epoch_seconds}s")
     stages = root.findall(".//SleepStages/SleepStage")
-    return [(i, int(node.text.strip())) for i, node in enumerate(stages)]
+    codes = []
+    for i, node in enumerate(stages):
+        text = (node.text or "").strip()
+        # ValueError, like a wrong EpochLength: train.py skips the subject and
+        # says why, instead of the whole run stopping on one bad file.
+        if not text.isdigit():
+            raise ValueError(f"SleepStage {i} is {text!r}, not a stage code")
+        codes.append((i, int(text)))
+    return codes
 
 
 def map_to_four_class(raw_stage_code: int) -> SleepClass | None:

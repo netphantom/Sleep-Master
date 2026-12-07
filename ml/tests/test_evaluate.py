@@ -36,3 +36,29 @@ def test_balanced_accuracy_exposes_a_never_predicted_minority_class():
 
     assert report.accuracy == 0.9
     assert report.balanced_accuracy == 0.5  # recall 1.0 on Wake, 0.0 on REM, classes absent from y_true ignored
+
+
+def test_evaluate_rejects_labels_outside_the_classes():
+    import pytest
+
+    with pytest.raises(ValueError, match="y_pred"):
+        evaluate(np.array([0, 1]), np.array([0, 4]))
+    with pytest.raises(ValueError, match="y_true"):
+        evaluate(np.array([-1, 1]), np.array([0, 1]))
+
+
+def test_evaluate_rejects_mismatched_lengths():
+    import pytest
+
+    with pytest.raises(ValueError, match="shape"):
+        evaluate(np.array([0, 1, 2]), np.array([0, 1]))
+
+
+def test_evaluation_report_is_frozen():
+    import dataclasses
+
+    import pytest
+
+    report = evaluate(np.array([0, 1]), np.array([0, 1]))
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        report.accuracy = 0.0

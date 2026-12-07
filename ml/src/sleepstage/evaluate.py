@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 
 
-@dataclass
+@dataclass(frozen=True)
 class EvaluationReport:
     accuracy: float
     balanced_accuracy: float
@@ -30,6 +30,13 @@ def _cohens_kappa(confusion: np.ndarray) -> float:
 
 
 def evaluate(y_true: np.ndarray, y_pred: np.ndarray, n_classes: int = 4) -> EvaluationReport:
+    y_true = np.asarray(y_true)
+    y_pred = np.asarray(y_pred)
+    if y_true.shape != y_pred.shape:
+        raise ValueError(f"y_true has shape {y_true.shape}, y_pred {y_pred.shape}")
+    for name, labels in (("y_true", y_true), ("y_pred", y_pred)):
+        if labels.size and (labels.min() < 0 or labels.max() >= n_classes):
+            raise ValueError(f"{name} has labels outside 0..{n_classes - 1}")
     confusion = np.zeros((n_classes, n_classes), dtype=np.int64)
     for t, p in zip(y_true, y_pred):
         confusion[t, p] += 1
