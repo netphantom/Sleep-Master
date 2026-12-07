@@ -3,6 +3,7 @@ package com.essensor.capture
 import com.essensor.capture.sensor.LinkState
 import com.essensor.capture.sensor.LinkTracker
 import com.essensor.capture.sensor.SensorLink
+import com.essensor.capture.sensor.SensorPrefs
 import com.essensor.capture.sensor.driver.CORE_SIGNAL_FORMATS
 import com.essensor.capture.sensor.driver.FrameDecoder
 import com.essensor.capture.sensor.driver.Recognised
@@ -58,6 +59,13 @@ class SensorConnectionService : Service(), BleCaptureListener {
         private const val READING_STALE_MS = 15_000L
         private const val READING_FRESHNESS_CHECK_MS = 5_000L
         private const val TAG = "SensorConnectionService"
+
+        /**
+         * Boolean extra: scan only for the saved sensor, by address or name.
+         * Used when nobody is looking (after a reboot or an update): Android
+         * pauses unfiltered scans while the screen is off.
+         */
+        const val EXTRA_KNOWN_SENSOR_ONLY = "com.essensor.capture.KNOWN_SENSOR_ONLY"
     }
 
     private val binder = LocalBinder()
@@ -172,6 +180,9 @@ class SensorConnectionService : Service(), BleCaptureListener {
         val serviceStartMs = System.currentTimeMillis()
         (application as SleepMasterApp).runningService = this
         client = BleGattClient(applicationContext, this)
+        SensorPrefs.lastKnown(applicationContext)?.sensor?.let { known ->
+            known.address?.let { client.rememberSensor(it, known.displayName) }
+        }
         store = SleepStore.get(applicationContext)
         coreHandle = EssensorCoreBridge.create()
         // Null when the model's assets cannot be loaded: recording goes on
@@ -207,7 +218,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(ConnectionNotification.ID, notification.build())
-        startConnection()
+        startConnection(knownSensorOnly = intent?.getBooleanExtra(EXTRA_KNOWN_SENSOR_ONLY, false) == true)
         return START_STICKY
     }
 
@@ -229,9 +240,11 @@ class SensorConnectionService : Service(), BleCaptureListener {
      * Starts trying to connect. Safe to call repeatedly: every Home screen
      * that comes up asks again, and a request while already connected or
      * already trying changes nothing (no second scan beside a live link, no
-     * silence watchdog re-armed by the UI).
+     * silence watchdog re-armed by the UI). With [knownSensorOnly] the scan
+     * looks only for the saved sensor, which Android keeps delivering with
+     * the screen off.
      */
-    fun startConnection() {
+    fun startConnection(knownSensorOnly: Boolean = false) {
         // Back after a failed storage move, which stopped them.
         ensureReadings()
         if (startMonitoring()) {
@@ -241,7 +254,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
         reconnectPolicy.onExplicitConnectRequested()
         if (client.isBusy) return
         notification.update("Scanning...")
-        client.startScan()
+        client.startScan(reconnect = knownSensorOnly)
     }
 
     /**
