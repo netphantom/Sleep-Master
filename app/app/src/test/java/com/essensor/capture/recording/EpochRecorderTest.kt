@@ -65,4 +65,39 @@ class EpochRecorderTest {
         advanceUntilIdle()
         assertEquals(0, dao.rows.size)
     }
+
+    @Test
+    fun eachCoreCycleIsTakenOnceAtAFasterPoll() = runTest {
+        // Cycles every 5 s, polled every second: each one lands exactly once.
+        val r = recorder { now -> val cycle = (now - t0) / 5_000 * 5_000 + t0; liveReading(bpm = 50.0 + (cycle - t0) / 5_000).copy(timestampMs = cycle) }
+        r.open()
+        // Polls at 1..29 s see the cycles of 0, 5, ..., 25 s; the one of 30 s belongs to the next epoch.
+        repeat(29) { advanceTimeBy(1_000); r.sample() }
+        r.flush()
+        advanceUntilIdle()
+        assertEquals(6, dao.rows.single().subSampleCount)
+    }
+
+    @Test
+    fun aCycleReadBeforeAFlushIsNotTakenAgainAfterIt() = runTest {
+        val cycle = liveReading().copy(timestampMs = t0 + 1)
+        val r = recorder { cycle }
+        r.open()
+        advanceTimeBy(1_000); r.sample()
+        r.flush()
+        advanceTimeBy(1_000); r.sample()
+        r.flush()
+        advanceUntilIdle()
+        assertEquals(1, dao.rows.size)
+    }
+
+    @Test
+    fun readingsWithoutACycleKeepTheFiveSecondPace() = runTest {
+        val r = recorder { CoreReading.EMPTY }
+        r.open()
+        repeat(30) { advanceTimeBy(1_000); r.sample() }
+        r.flush()
+        advanceUntilIdle()
+        assertEquals(6, dao.rows.single().subSampleCount)
+    }
 }
