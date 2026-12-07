@@ -2,7 +2,6 @@ package com.essensor.capture
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import java.lang.reflect.Modifier
 
 /**
  * The hand-kept orders of [HrvValues] (columns, constructor, list) move
@@ -13,10 +12,13 @@ import java.lang.reflect.Modifier
 class HrvValuesTest {
     @Test
     fun columnsAreTheFieldsInConstructorOrder() {
-        val fields = HrvValues::class.java.declaredFields
-            .filter { !Modifier.isStatic(it.modifiers) && !it.isSynthetic }
-            .map { "hrv" + it.name.replaceFirstChar(Char::uppercase) }
-        assertEquals(HrvValues.COLUMNS, fields)
+        // A data class's toString lists its constructor parameters in order,
+        // by name; reflection's getDeclaredFields promises no order at all.
+        val params = HrvValues.ZERO.toString()
+            .substringAfter('(').substringBeforeLast(')')
+            .split(", ")
+            .map { "hrv" + it.substringBefore('=').replaceFirstChar(Char::uppercase) }
+        assertEquals(HrvValues.COLUMNS, params)
     }
 
     @Test
