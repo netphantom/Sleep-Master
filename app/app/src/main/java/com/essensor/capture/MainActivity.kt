@@ -209,6 +209,7 @@ private fun SleepMasterNavHost(
                     onThresholdsClick = { navController.navigate("settingsThresholds") },
                     onCalculatorClick = { navController.navigate("settingsCalculator") },
                     onStorageClick = { navController.navigate("settingsStorage") },
+                    onSensorPairClick = { navController.navigate("settingsSensorPair") },
                     storageChoiceAvailable = isExternalStorageAvailable(context),
                 )
             }

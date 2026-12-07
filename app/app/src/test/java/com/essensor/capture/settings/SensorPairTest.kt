@@ -1,5 +1,6 @@
 package com.essensor.capture.settings
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,4 +21,16 @@ class SensorPairTest {
     @Test
     fun `not during a night being recorded`() =
         assertFalse(shouldSendPair(alreadySent = false, bluetoothGranted = true, sessionOngoing = true))
+
+    @Test
+    fun `pair without a sensor, change with one`() {
+        assertEquals(PairButton.PAIR, pairButton(sessionOngoing = false, sensorSaved = false))
+        assertEquals(PairButton.CHANGE, pairButton(sessionOngoing = false, sensorSaved = true))
+    }
+
+    @Test
+    fun `disabled during a night either way`() {
+        assertEquals(PairButton.DISABLED_DURING_NIGHT, pairButton(sessionOngoing = true, sensorSaved = true))
+        assertEquals(PairButton.DISABLED_DURING_NIGHT, pairButton(sessionOngoing = true, sensorSaved = false))
+    }
 }

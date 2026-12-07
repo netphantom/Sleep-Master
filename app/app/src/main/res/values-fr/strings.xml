@@ -241,4 +241,7 @@
     <string name="notes_card_title_this_evening">Notes de ce soir</string>
     <string name="sensor_pair_title">Rechercher et associer</string>
     <string name="sensor_pair_done">Terminé</string>
+    <string name="settings_sensor_pair">Rechercher et associer</string>
+    <string name="settings_sensor_change">Changer de capteur</string>
+    <string name="settings_sensor_pair_night">Pas pendant l’enregistrement d’une nuit</string>
 </resources>

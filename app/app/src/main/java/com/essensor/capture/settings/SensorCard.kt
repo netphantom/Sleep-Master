@@ -4,6 +4,10 @@ import android.app.Application
 import com.essensor.capture.isBluetoothOn
 import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -24,11 +28,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.essensor.capture.PermissionsUtil
 import com.essensor.capture.R
+import com.essensor.capture.SleepStore
 import com.essensor.capture.home.ConnectionCardState
 import com.essensor.capture.home.MutedText
 import com.essensor.capture.home.NightBanner
 import com.essensor.capture.home.SensorStatusLine
 import com.essensor.capture.home.computeConnectionCardState
+import com.essensor.capture.sensor.LinkState
 import com.essensor.capture.sensor.SensorLink
 import com.essensor.capture.sensor.SensorPrefs
 import com.essensor.capture.sensor.SensorServiceBinding
@@ -61,6 +67,16 @@ fun lastDataLabel(nowMs: Long, lastDataMs: Long?): LastDataAge {
     }
 }
 
+/** The Sensor card's button: pair a first sensor, change it, or wait for the night to end. */
+enum class PairButton { PAIR, CHANGE, DISABLED_DURING_NIGHT }
+
+/** Changing the sensor mid-night would break the session being recorded. */
+fun pairButton(sessionOngoing: Boolean, sensorSaved: Boolean): PairButton = when {
+    sessionOngoing -> PairButton.DISABLED_DURING_NIGHT
+    sensorSaved -> PairButton.CHANGE
+    else -> PairButton.PAIR
+}
+
 /**
  * The sensor as the service sees it when bound, otherwise the last one saved;
  * plus the permission / Bluetooth state for the banner, checked every second.
@@ -72,6 +88,8 @@ class SensorCardViewModel(application: Application) : AndroidViewModel(applicati
     val banner: StateFlow<ConnectionCardState> = _banner.asStateFlow()
     private val _nowMs = MutableStateFlow(System.currentTimeMillis())
     val nowMs: StateFlow<Long> = _nowMs.asStateFlow()
+    private val _sessionOngoing = MutableStateFlow(false)
+    val sessionOngoing: StateFlow<Boolean> = _sessionOngoing.asStateFlow()
 
     // Binds without creating: Settings shows the service if it runs, it never starts it.
     private val binding = SensorServiceBinding(application, viewModelScope, create = false).also { it.bind() }
@@ -79,8 +97,10 @@ class SensorCardViewModel(application: Application) : AndroidViewModel(applicati
     init {
         viewModelScope.launch {
             binding.link.filterNotNull().collect { live ->
-                // The service knows the state; keep the saved sensor when it has not seen one yet.
-                _link.value = if (live.sensor == null) live.copy(sensor = _link.value.sensor, lastDataMs = _link.value.lastDataMs) else live
+                // The service knows the state; keep the saved sensor when it has not seen one yet,
+                // unless it is searching without one: then the sensor was just forgotten.
+                val forgotten = live.sensor == null && live.state == LinkState.SEARCHING
+                _link.value = if (live.sensor == null && !forgotten) live.copy(sensor = _link.value.sensor, lastDataMs = _link.value.lastDataMs) else live
             }
         }
         viewModelScope.launch {
@@ -90,6 +110,7 @@ class SensorCardViewModel(application: Application) : AndroidViewModel(applicati
                 val bluetoothOn = context.isBluetoothOn()
                 _banner.value = computeConnectionCardState(granted, bluetoothOn)
                 _nowMs.value = System.currentTimeMillis()
+                _sessionOngoing.value = SleepStore.get(context).use { sleepSessionDao().getOngoing() } != null
                 delay(1_000L)
             }
         }
@@ -99,10 +120,11 @@ class SensorCardViewModel(application: Application) : AndroidViewModel(applicati
 }
 
 @Composable
-fun SensorCard(viewModel: SensorCardViewModel = viewModel()) {
+fun SensorCard(onPairClick: () -> Unit, viewModel: SensorCardViewModel = viewModel()) {
     val link by viewModel.link.collectAsState()
     val banner by viewModel.banner.collectAsState()
     val now by viewModel.nowMs.collectAsState()
+    val sessionOngoing by viewModel.sessionOngoing.collectAsState()
     Column {
         NightBanner(banner)
         if (banner != ConnectionCardState.Active) Spacer(Modifier.height(12.dp))
@@ -125,7 +147,26 @@ fun SensorCard(viewModel: SensorCardViewModel = viewModel()) {
                     }
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            PairButtonRow(pairButton(sessionOngoing, sensorSaved = link.sensor != null), onPairClick)
         }
+    }
+}
+
+@Composable
+private fun PairButtonRow(state: PairButton, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = state != PairButton.DISABLED_DURING_NIGHT,
+        modifier = Modifier.fillMaxWidth().testTag("sensorPairButton"),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = NightPalette.CardFill, contentColor = NightPalette.Text),
+    ) {
+        Text(stringResource(if (state == PairButton.PAIR) R.string.settings_sensor_pair else R.string.settings_sensor_change))
+    }
+    if (state == PairButton.DISABLED_DURING_NIGHT) {
+        Spacer(Modifier.height(4.dp))
+        MutedText(stringResource(R.string.settings_sensor_pair_night))
     }
 }
 

@@ -65,6 +65,21 @@ class SettingsFlowTest {
     }
 
     @Test
+    fun sensorPairButtonOpensThePairScreen() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeRule.awaitText(context.getString(R.string.nav_settings))
+
+        composeRule.onNodeWithText(context.getString(R.string.nav_settings)).performClick()
+        composeRule.awaitText(context.getString(R.string.settings_language_title))
+        composeRule.onNodeWithTag("sensorPairButton").performScrollTo().performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("sensorPairScreen").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
     fun tappingSettingsTabShowsAllSections() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         scenario = ActivityScenario.launch(MainActivity::class.java)

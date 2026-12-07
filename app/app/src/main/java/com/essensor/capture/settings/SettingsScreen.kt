@@ -47,6 +47,7 @@ fun SettingsScreen(
     onThresholdsClick: () -> Unit,
     onCalculatorClick: () -> Unit,
     onStorageClick: () -> Unit,
+    onSensorPairClick: () -> Unit,
     storageChoiceAvailable: Boolean,
 ) {
     val context = LocalContext.current
@@ -62,7 +63,7 @@ fun SettingsScreen(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        SensorCard()
+        SensorCard(onPairClick = onSensorPairClick)
 
         SectionTitle(stringResource(R.string.settings_group_night))
         GlassCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp)) {

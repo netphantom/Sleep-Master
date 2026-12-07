@@ -240,4 +240,7 @@
     <string name="notes_card_title_this_evening">Note di stasera</string>
     <string name="sensor_pair_title">Cerca e associa</string>
     <string name="sensor_pair_done">Fatto</string>
+    <string name="settings_sensor_pair">Cerca e associa</string>
+    <string name="settings_sensor_change">Cambia sensore</string>
+    <string name="settings_sensor_pair_night">Non durante una notte in registrazione</string>
 </resources>
