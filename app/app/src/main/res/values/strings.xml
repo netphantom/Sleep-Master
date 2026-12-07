@@ -238,4 +238,6 @@
     <string name="notes_trend_intro">Compares your score on evenings with and without each note: it shows what goes together, not what causes what. Mark the notes in the evening on the Night screen, or for a past day from the Calendar.</string>
     <string name="trend_card_summary">On evenings with %1$s your average score was %2$d, without %3$d (%4$d evenings with, %5$d without)</string>
     <string name="notes_card_title_this_evening">Notes for this evening</string>
+    <string name="sensor_pair_title">Search and pair</string>
+    <string name="sensor_pair_done">Done</string>
 </resources>

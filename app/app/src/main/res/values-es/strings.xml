@@ -238,4 +238,6 @@
     <string name="notes_trend_intro">Compara tu puntuación en las noches con y sin cada nota: muestra lo que va junto, no qué causa qué. Las notas se marcan por la noche en la pantalla Noche, o para un día pasado desde el Calendario.</string>
     <string name="trend_card_summary">Las noches con %1$s tu puntuación media fue %2$d, sin %3$d (%4$d noches con, %5$d sin)</string>
     <string name="notes_card_title_this_evening">Notas de esta noche</string>
+    <string name="sensor_pair_title">Buscar y vincular</string>
+    <string name="sensor_pair_done">Listo</string>
 </resources>

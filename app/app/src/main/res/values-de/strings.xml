@@ -238,4 +238,6 @@
     <string name="notes_trend_intro">Vergleicht deine Bewertung an Abenden mit und ohne jede Notiz: Es zeigt, was zusammen auftritt, nicht was was verursacht. Notizen trägst du abends im Nacht-Bildschirm ein, oder für einen vergangenen Tag im Kalender.</string>
     <string name="trend_card_summary">An Abenden mit %1$s war deine Bewertung im Schnitt %2$d, ohne %3$d (%4$d Abende mit, %5$d ohne)</string>
     <string name="notes_card_title_this_evening">Notizen für heute Abend</string>
+    <string name="sensor_pair_title">Suchen und koppeln</string>
+    <string name="sensor_pair_done">Fertig</string>
 </resources>

@@ -42,6 +42,7 @@ import com.essensor.capture.onboarding.OnboardingPrefs
 import com.essensor.capture.onboarding.SensorSetupScreen
 import com.essensor.capture.onboarding.onboardingSteps
 import com.essensor.capture.onboarding.StorageScreen
+import com.essensor.capture.settings.SensorPairScreen
 import com.essensor.capture.settings.SettingsCalculatorScreen
 import com.essensor.capture.settings.SettingsLanguageScreen
 import com.essensor.capture.settings.SettingsScreen
@@ -222,6 +223,9 @@ private fun SleepMasterNavHost(
             }
             composable("settingsStorage") {
                 SettingsStorageScreen()
+            }
+            composable("settingsSensorPair") {
+                SensorPairScreen(onDone = { navController.popBackStack() })
             }
             composable(TopLevelTab.CALCULATOR.route) {
                 CalculatorScreen()

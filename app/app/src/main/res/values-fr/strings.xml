@@ -239,4 +239,6 @@
     <string name="notes_trend_intro">Compare ton score les soirs avec et sans chaque note : cela montre ce qui va ensemble, pas ce qui cause quoi. Les notes se cochent le soir sur l\'écran Nuit, ou pour un jour passé depuis le Calendrier.</string>
     <string name="trend_card_summary">Les soirs avec %1$s, ton score moyen était de %2$d, sans %3$d (%4$d soirs avec, %5$d sans)</string>
     <string name="notes_card_title_this_evening">Notes de ce soir</string>
+    <string name="sensor_pair_title">Rechercher et associer</string>
+    <string name="sensor_pair_done">Terminé</string>
 </resources>

@@ -238,4 +238,6 @@
     <string name="notes_trend_intro">Confronta il voto delle sere con e senza ogni nota: mostra cosa va insieme, non cosa causa cosa. Le note si segnano la sera nella schermata Notte, o per un giorno passato dal Calendario.</string>
     <string name="trend_card_summary">Nelle sere con %1$s il voto medio è stato %2$d, senza %3$d (%4$d sere con, %5$d senza)</string>
     <string name="notes_card_title_this_evening">Note di stasera</string>
+    <string name="sensor_pair_title">Cerca e associa</string>
+    <string name="sensor_pair_done">Fatto</string>
 </resources>
