@@ -1,7 +1,7 @@
 package com.essensor.capture.home
 
 import android.app.Application
-import android.bluetooth.BluetoothAdapter
+import com.essensor.capture.isBluetoothOn
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
@@ -154,7 +154,7 @@ class NightViewModel(application: Application) : AndroidViewModel(application) {
         val permissionsGranted = PermissionsUtil.connection().all {
             context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
         }
-        val bluetoothEnabled = BluetoothAdapter.getDefaultAdapter()?.isEnabled == true
+        val bluetoothEnabled = context.isBluetoothOn()
         _banner.value = computeConnectionCardState(permissionsGranted, bluetoothEnabled)
         // Asks the service itself: after the silence watchdog stopped monitoring, an open Notte starts it again.
         if (shouldStartMonitoring(permissionsGranted, bluetoothEnabled, binding.monitoring.value)) {

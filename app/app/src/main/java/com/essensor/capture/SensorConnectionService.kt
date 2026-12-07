@@ -106,7 +106,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
         val nowMs = System.currentTimeMillis()
         // Bluetooth off: silence is expected, and the receiver scans when it
         // comes back on. Stopping here would leave nothing to restart monitoring.
-        if (BluetoothAdapter.getDefaultAdapter()?.isEnabled != true) {
+        if (!isBluetoothOn()) {
             silenceWatchdog.reset(nowMs)
             return
         }

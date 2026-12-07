@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package com.essensor.capture
 
 import kotlinx.coroutines.CompletableDeferred

@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package com.essensor.capture.recording
 
 import kotlinx.coroutines.test.advanceTimeBy

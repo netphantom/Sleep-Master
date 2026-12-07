@@ -80,7 +80,7 @@ class MainActivity : AppCompatActivity() {
 }
 
 /** The tabs of the bottom bar, in order. */
-private enum class TopLevelTab(val route: String, val icon: ImageVector, @StringRes val label: Int) {
+private enum class TopLevelTab(val route: String, val icon: ImageVector, @param:StringRes val label: Int) {
     HOME("home", Icons.Filled.NightsStay, R.string.nav_home),
     HISTORY("history", Icons.Filled.CalendarMonth, R.string.nav_history),
     CALCULATOR("calculator", Icons.Filled.Bedtime, R.string.nav_calculator),

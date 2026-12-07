@@ -1,7 +1,7 @@
 package com.essensor.capture.onboarding
 
 import android.Manifest
-import android.bluetooth.BluetoothAdapter
+import com.essensor.capture.isBluetoothOn
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -117,10 +117,10 @@ fun SensorSetupScreen(onDone: () -> Unit, totalSteps: Int, viewModel: SensorSetu
     val bluetoothOk = remember(answers) { granted(context, bluetoothPermissions()) }
     val notificationsOk = remember(answers) { granted(context, listOfNotNull(notificationPermission())) }
     val link by viewModel.link.collectAsState()
-    var bluetoothOn by remember { mutableStateOf(BluetoothAdapter.getDefaultAdapter()?.isEnabled == true) }
+    var bluetoothOn by remember { mutableStateOf(context.isBluetoothOn()) }
     LaunchedEffect(Unit) {
         while (true) {
-            bluetoothOn = BluetoothAdapter.getDefaultAdapter()?.isEnabled == true
+            bluetoothOn = context.isBluetoothOn()
             delay(1_000L)
         }
     }

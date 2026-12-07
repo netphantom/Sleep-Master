@@ -1,7 +1,7 @@
 package com.essensor.capture.settings
 
 import android.app.Application
-import android.bluetooth.BluetoothAdapter
+import com.essensor.capture.isBluetoothOn
 import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -87,7 +87,7 @@ class SensorCardViewModel(application: Application) : AndroidViewModel(applicati
             while (true) {
                 val context = getApplication<Application>()
                 val granted = PermissionsUtil.connection().all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
-                val bluetoothOn = BluetoothAdapter.getDefaultAdapter()?.isEnabled == true
+                val bluetoothOn = context.isBluetoothOn()
                 _banner.value = computeConnectionCardState(granted, bluetoothOn)
                 _nowMs.value = System.currentTimeMillis()
                 delay(1_000L)

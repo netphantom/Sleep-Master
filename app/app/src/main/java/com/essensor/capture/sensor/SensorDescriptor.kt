@@ -16,7 +16,7 @@ data class SensorDescriptor(
     val model: String,
     val address: String?,
     val firmware: String?,
-    @StringRes val placementRes: Int,
+    @param:StringRes val placementRes: Int,
 )
 
 data class SensorLink(val state: LinkState, val sensor: SensorDescriptor?, val lastDataMs: Long?) {
