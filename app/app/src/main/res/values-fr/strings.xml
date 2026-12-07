@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">SleepMaster</string>
 
     <string name="onboarding_language_title">Choisissez votre langue</string>
@@ -230,7 +230,8 @@
         <item quantity="one">%1$d sieste</item>
         <item quantity="other">%1$d siestes</item>
     </plurals>
-    <plurals name="stat_awakenings">
+    <!-- A unit shown next to its number: in French 0 and 1 both take the singular. -->
+    <plurals name="stat_awakenings" tools:ignore="ImpliedQuantity">
         <item quantity="one">réveil</item>
         <item quantity="other">réveils</item>
     </plurals>
