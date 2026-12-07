@@ -48,9 +48,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
 
     companion object {
         private const val PERSIST_INTERVAL_MS = 60_000L
-        // Each core cycle is taken once (EpochRecorder): polling faster than
-        // the ~5 s cycles is what keeps any from being missed.
-        private const val EPOCH_POLL_INTERVAL_MS = 1_000L
+        private const val EPOCH_POLL_INTERVAL_MS = 5_000L
         private const val EPOCH_FLUSH_INTERVAL_MS = 30_000L
         private const val SILENCE_TIMEOUT_MS = 15 * 60_000L
         private const val LIVENESS_CHECK_INTERVAL_MS = 60_000L
