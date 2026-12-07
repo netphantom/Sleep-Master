@@ -44,23 +44,35 @@ object StorageMover {
         withContext(Dispatchers.Main) { (app as SleepMasterApp).runningService?.shutdownForStorageMove() }
         app.stopService(Intent(app, SensorConnectionService::class.java))
         closeAfter({ (app as SleepMasterApp).finalWorkIdle() }, SleepStore.get(app))
-        return@withContext try {
-            listOf("", "-wal", "-shm").forEach { suffix ->
-                val src = File(oldFile.parentFile, oldFile.name + suffix)
-                if (src.exists()) {
-                    src.copyTo(File(newFile.parentFile, newFile.name + suffix), overwrite = true)
+        return@withContext copyOrReopen(
+            copy = {
+                listOf("", "-wal", "-shm").forEach { suffix ->
+                    val src = File(oldFile.parentFile, oldFile.name + suffix)
+                    if (src.exists()) {
+                        src.copyTo(File(newFile.parentFile, newFile.name + suffix), overwrite = true)
+                    }
                 }
-            }
-            listOf("", "-wal", "-shm").forEach { suffix ->
-                File(oldFile.parentFile, oldFile.name + suffix).delete()
-            }
-            StoragePrefs.setStorageLocation(app, newLocation)
-            true
-        } catch (e: Exception) {
-            // Any failure (I/O, a volume gone): the file stays where it was.
-            SleepStore.get(app).reopenAfterFailedMove()
-            if (e is CancellationException) throw e
-            false
-        }
+                listOf("", "-wal", "-shm").forEach { suffix ->
+                    File(oldFile.parentFile, oldFile.name + suffix).delete()
+                }
+                StoragePrefs.setStorageLocation(app, newLocation)
+            },
+            reopen = { SleepStore.get(app).reopenAfterFailedMove() },
+        )
+    }
+
+    /**
+     * Runs [copy]; on any failure (I/O, a volume gone, a security refusal)
+     * the file stays where it was and [reopen] opens the database there
+     * again, so the app does not go on with it closed. A cancellation still
+     * reopens, then propagates.
+     */
+    internal inline fun copyOrReopen(copy: () -> Unit, reopen: () -> Unit): Boolean = try {
+        copy()
+        true
+    } catch (e: Exception) {
+        reopen()
+        if (e is CancellationException) throw e
+        false
     }
 }
