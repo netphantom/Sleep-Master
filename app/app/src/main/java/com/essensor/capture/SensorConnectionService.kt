@@ -286,6 +286,9 @@ class SensorConnectionService : Service(), BleCaptureListener {
         client.disconnect()
         client.forgetSensor()
         linkTracker.forget()
+        // The old sensor's silence must not count against the new search:
+        // with monitoring already on, startConnection leaves the watchdog alone.
+        silenceWatchdog.reset(System.currentTimeMillis())
         startConnection(knownSensorOnly = false)
     }
 

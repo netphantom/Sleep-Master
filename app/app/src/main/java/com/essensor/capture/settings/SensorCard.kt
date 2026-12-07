@@ -28,7 +28,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.essensor.capture.PermissionsUtil
 import com.essensor.capture.R
+import com.essensor.capture.SleepDb
 import com.essensor.capture.SleepStore
+import com.essensor.capture.StoreClosedException
 import com.essensor.capture.home.ConnectionCardState
 import com.essensor.capture.home.MutedText
 import com.essensor.capture.home.NightBanner
@@ -65,6 +67,16 @@ fun lastDataLabel(nowMs: Long, lastDataMs: Long?): LastDataAge {
         seconds < 86_400 -> LastDataAge.Hours(seconds / 3_600)
         else -> LastDataAge.Days(seconds / 86_400)
     }
+}
+
+/**
+ * Whether a night is being recorded, or null when the database cannot say:
+ * it is closed for a storage move, which the card outlives on the back stack.
+ */
+suspend fun sessionOngoing(db: SleepDb): Boolean? = try {
+    db.use { sleepSessionDao().getOngoing() } != null
+} catch (_: StoreClosedException) {
+    null
 }
 
 /** The Sensor card's button: pair a first sensor, change it, or wait for the night to end. */
@@ -110,7 +122,7 @@ class SensorCardViewModel(application: Application) : AndroidViewModel(applicati
                 val bluetoothOn = context.isBluetoothOn()
                 _banner.value = computeConnectionCardState(granted, bluetoothOn)
                 _nowMs.value = System.currentTimeMillis()
-                _sessionOngoing.value = SleepStore.get(context).use { sleepSessionDao().getOngoing() } != null
+                sessionOngoing(SleepStore.get(context))?.let { _sessionOngoing.value = it }
                 delay(1_000L)
             }
         }
