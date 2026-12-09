@@ -16,7 +16,7 @@ interface SleepReadingDao {
     @Query("SELECT * FROM sleep_readings WHERE timestampMs BETWEEN :startMs AND :endMs ORDER BY timestampMs ASC")
     suspend fun getBetween(startMs: Long, endMs: Long): List<SleepReading>
 
-    /** Last reading SessionDetector counts as plausible (HR or RR reliable), within [startMs, endMs]. */
-    @Query("SELECT MAX(timestampMs) FROM sleep_readings WHERE timestampMs BETWEEN :startMs AND :endMs AND (heartRateReliable = 1 OR respRateReliable = 1)")
+    /** Last reading that keeps a SessionDetector session open (breathing reliable), within [startMs, endMs]. */
+    @Query("SELECT MAX(timestampMs) FROM sleep_readings WHERE timestampMs BETWEEN :startMs AND :endMs AND respRateReliable = 1")
     suspend fun lastPlausibleBetween(startMs: Long, endMs: Long): Long?
 }

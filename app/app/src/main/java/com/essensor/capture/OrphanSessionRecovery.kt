@@ -8,7 +8,7 @@ package com.essensor.capture
  *
  * Any row still open when the service is created is an orphan: a live
  * session is always closed by stopConnection() or SessionDetector before the
- * service that opened it goes away. Each orphan ends at its last plausible
+ * service that opened it goes away. Each orphan ends at its last reliable-breathing
  * reading, the same point SessionDetector would have picked (lastTriggerMs),
  * looked for only before the next orphan's start and before this service
  * started, so a reading the new service persists meanwhile does not count.

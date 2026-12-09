@@ -152,21 +152,75 @@ class SessionDetectorTest {
     }
 
     @Test
-    fun `after a stop a sustained run opens nothing until an implausible reading`() {
+    fun `after a stop a sustained run opens nothing until the bed has been empty for the debounce`() {
         val detector = newDetector()
         confirmSession(detector)
         detector.reset()
-        // Still in bed after Stop: no movement edge, reliability held.
+        // Still in bed after Stop: no movement edge, reliability held, a few stray implausible readings.
         for (i in 12..60) {
-            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, heartRateReliable = true))
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, respRateReliable = i % 25 != 0))
         }
         assertEquals(listOf(60_000L), startEvents)
-        // Up and back in bed: the run counts again.
-        detector.onReading(reading(timestampMs = 60_000L * 61, movementActive = true))
-        for (i in 62..82) {
-            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, heartRateReliable = true))
+        // Up for 10 minutes, then back in bed: the run counts again.
+        for (i in 61..71) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true))
         }
-        assertEquals(listOf(60_000L, 60_000L * 62), startEvents)
+        for (i in 72..92) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, respRateReliable = true))
+        }
+        assertEquals(listOf(60_000L, 60_000L * 72), startEvents)
+    }
+
+    @Test
+    fun `after a stop a movement edge opens nothing while still in bed`() {
+        val detector = newDetector()
+        confirmSession(detector)
+        detector.reset()
+        // Dozing after Stop: turning over now and then, breathing read most minutes.
+        for (i in 12..80) {
+            detector.onReading(
+                reading(timestampMs = 60_000L * i, movementActive = i % 5 == 0, heartRateReliable = true, respRateReliable = i % 6 != 0),
+            )
+        }
+        assertEquals(listOf(60_000L), startEvents)
+    }
+
+    @Test
+    fun `after a stop a session never dates back into the empty bed that rearmed it`() {
+        val detector = newDetector()
+        confirmSession(detector)
+        detector.reset()
+        // Empty bed with the heart channel reliable throughout: rearms at minute 22.
+        for (i in 12..25) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, heartRateReliable = true))
+        }
+        // Back in bed: an edge at minute 26, confirmed ten minutes later.
+        for (i in 26..36) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, respRateReliable = true))
+        }
+        assertEquals(listOf(60_000L, 60_000L * 23), startEvents)
+    }
+
+    @Test
+    fun `stray heart readings on an empty bed do not keep a session open`() {
+        val detector = newDetector()
+        confirmSession(detector)
+        detector.onReading(reading(timestampMs = 60_000L * 12, movementActive = true, respRateReliable = true))
+        // Empty bed: breathing never reliable, the heart channel now and then.
+        for (i in 13..30) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, heartRateReliable = i % 3 == 0))
+        }
+        assertEquals(listOf(60_000L to 60_000L * 12), endEvents)
+    }
+
+    @Test
+    fun `a session stays open while breathing is read, whatever the heart channel says`() {
+        val detector = newDetector()
+        confirmSession(detector)
+        for (i in 12..60) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, respRateReliable = i % 4 != 0))
+        }
+        assertTrue(endEvents.isEmpty())
     }
 
     @Test

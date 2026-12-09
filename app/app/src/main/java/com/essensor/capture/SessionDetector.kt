@@ -18,13 +18,22 @@ package com.essensor.capture
  * candidate window; the "sustaining" trigger (reliability alone) governs
  * whether that window holds for the full debounce period once open.
  *
+ * Once a session is open only reliable breathing keeps it: on an empty bed
+ * the heart channel still turns reliable now and then (vibration), and a
+ * single such reading would restart the end debounce, so the session never
+ * closed. Breathing is never reliable on an empty bed, and in bed it was
+ * missing for at most 5 minutes in a row on the first real night.
+ *
  * Second way in: reliability held without a break for
  * [sustainedStartMs] opens a session too, starting at the first reading of
  * that run. It covers a person already lying still when monitoring starts,
  * or whose movement fell between two 60 s samples. Longer than the debounce,
- * so it stays the fallback for noise that only looks plausible. After
- * [reset] (the user's Stop: "I'm up") it waits for one implausible reading
- * first, so staying in bed after Stop does not reopen a session by itself.
+ * so it stays the fallback for noise that only looks plausible.
+ *
+ * After [reset] (the user's Stop: "I'm up") neither way opens a session
+ * until the bed has been empty for the debounce, without reliable breathing:
+ * dozing after Stop still turns over and still breathes, and must not
+ * reopen a session.
  */
 class SessionDetector(
     private val debounceMs: Long = DEFAULT_DEBOUNCE_MS,
@@ -51,8 +60,11 @@ class SessionDetector(
     /** First reading of the current unbroken run of plausible readings, if any. */
     private var plausibleRunStartMs: Long? = null
 
-    /** False after [reset] until an implausible reading: only then may a sustained run open a session. */
-    private var sustainedArmed = true
+    /** False after [reset] until the bed was empty for the debounce: only then may a session open. */
+    private var armed = true
+
+    /** First reading of the current run without reliable breathing, if any. */
+    private var absentRunStartMs: Long? = null
 
     private var lastReadingMs: Long? = null
 
@@ -61,7 +73,8 @@ class SessionDetector(
         state = State.IDLE
         previousMovementActive = null
         plausibleRunStartMs = null
-        sustainedArmed = false
+        armed = false
+        absentRunStartMs = null
         lastReadingMs = null
     }
 
@@ -70,7 +83,8 @@ class SessionDetector(
         previousMovementActive = reading.movementActive
 
         val plausible = reading.heartRateReliable || reading.respRateReliable
-        val edgeTrigger = movementChanged && plausible
+        val present = reading.respRateReliable
+        val edgeTrigger = armed && movementChanged && plausible
         val gap = lastReadingMs?.let { reading.timestampMs - it > MAX_RUN_GAP_MS } ?: false
         lastReadingMs = reading.timestampMs
         if (gap) plausibleRunStartMs = null
@@ -78,7 +92,17 @@ class SessionDetector(
             if (plausibleRunStartMs == null) plausibleRunStartMs = reading.timestampMs
         } else {
             plausibleRunStartMs = null
-            sustainedArmed = true
+        }
+        if (present) {
+            absentRunStartMs = null
+        } else {
+            val absentSince = absentRunStartMs ?: reading.timestampMs.also { absentRunStartMs = it }
+            if (!armed && reading.timestampMs - absentSince >= debounceMs) {
+                armed = true
+                // A plausible run (heart only) going on now spans the empty
+                // bed: it must not date a new session back into it.
+                plausibleRunStartMs = null
+            }
         }
 
         when (state) {
@@ -99,14 +123,14 @@ class SessionDetector(
                     // From the start of the plausible run the edge came in, so
                     // an early turn does not start the session later than none.
                     val runStart = plausibleRunStartMs
-                    sessionStartMs = if (sustainedArmed && runStart != null) minOf(runStart, candidateWindowStartMs) else candidateWindowStartMs
+                    sessionStartMs = if (runStart != null) minOf(runStart, candidateWindowStartMs) else candidateWindowStartMs
                     lastTriggerMs = reading.timestampMs
                     state = State.ACTIVE
                     onSessionStarted(sessionStartMs)
                 }
             }
             State.ACTIVE -> {
-                if (plausible) {
+                if (present) {
                     lastTriggerMs = reading.timestampMs
                 } else {
                     state = State.CANDIDATE_END
@@ -114,7 +138,7 @@ class SessionDetector(
                 }
             }
             State.CANDIDATE_END -> {
-                if (plausible) {
+                if (present) {
                     lastTriggerMs = reading.timestampMs
                     state = State.ACTIVE
                 } else if (reading.timestampMs - candidateWindowStartMs >= debounceMs) {
@@ -128,7 +152,7 @@ class SessionDetector(
     /** Opens the session at the start of the plausible run, if that run is armed and long enough. */
     private fun startIfSustained(nowMs: Long): Boolean {
         val runStart = plausibleRunStartMs ?: return false
-        if (!sustainedArmed || nowMs - runStart < sustainedStartMs) return false
+        if (!armed || nowMs - runStart < sustainedStartMs) return false
         sessionStartMs = runStart
         lastTriggerMs = nowMs
         state = State.ACTIVE
