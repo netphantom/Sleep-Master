@@ -93,6 +93,8 @@ class SensorConnectionService : Service(), BleCaptureListener {
 
     private lateinit var client: BleGattClient
     private lateinit var store: SleepStore
+    private lateinit var rawDir: java.io.File
+    private lateinit var rawRecorder: com.essensor.capture.recording.RawRecorder
     private lateinit var core: CoreWorker
     private val coreThread = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "essensor-core") }
     private lateinit var stageScheduler: StageScheduler
@@ -195,6 +197,10 @@ class SensorConnectionService : Service(), BleCaptureListener {
             known.address?.let { client.rememberSensor(it, known.displayName) }
         }
         store = SleepStore.get(applicationContext)
+        // Development tool: the raw signal of every night, to tune the beat
+        // detector offline. To remove or make optional before the first release.
+        rawDir = java.io.File(getExternalFilesDir(null) ?: filesDir, "raw")
+        rawRecorder = com.essensor.capture.recording.RawRecorder(rawDir)
         core = CoreWorker(NativeCore.Jni, coreThread, { scope.launch { it.run() } }, ::onCoreReading)
         // Null when the model's assets cannot be loaded: recording goes on
         // without stages rather than taking the service down.
@@ -220,6 +226,8 @@ class SensorConnectionService : Service(), BleCaptureListener {
             sessionKeeper.recoverOrphans(serviceStartMs)
             stageScheduler.backfill()
         }
+        scope.launch { pruneRaw() }
+        scope.launchTicker(com.essensor.capture.recording.RawRetention.HOUR_MS, TAG) { pruneRaw() }
         notification.createChannel()
         registerReceiver(bluetoothStateReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
         ensureReadings()
@@ -248,6 +256,11 @@ class SensorConnectionService : Service(), BleCaptureListener {
         client.disconnect()
         core.close()
         coreThread.shutdown()
+        try {
+            rawRecorder.close()
+        } catch (e: java.io.IOException) {
+            Log.e(TAG, "raw recording close failed", e)
+        }
         super.onDestroy()
     }
 
@@ -396,6 +409,11 @@ class SensorConnectionService : Service(), BleCaptureListener {
     }
 
     override fun onFrame(timestampMs: Long, data: ByteArray) {
+        try {
+            rawRecorder.write(timestampMs, data)
+        } catch (e: java.io.IOException) {
+            Log.e(TAG, "raw recording failed", e)
+        }
         val frames = decoder?.feed(data) ?: return
         // On the core's thread; the reading comes back in onCoreReading.
         val good = frames.filter { it.checksumOk }.map { it.payload }
@@ -403,6 +421,16 @@ class SensorConnectionService : Service(), BleCaptureListener {
         // Only good frames count as the sensor being alive: one that sends
         // nothing but corrupt frames is dropped and reconnected like a silent one.
         if (good.isNotEmpty()) silenceWatchdog.onFrameReceived(timestampMs)
+    }
+
+    /** Deletes the raw-signal hours that belong to no recent night. */
+    private suspend fun pruneRaw() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val sessions = store.use { sleepSessionDao().getAll() }.map { it.startMs to it.endMs }
+        val hours = com.essensor.capture.recording.RawRecorder.hoursIn(rawDir)
+        com.essensor.capture.recording.RawRecorder.delete(
+            rawDir,
+            com.essensor.capture.recording.RawRetention.toDelete(hours, sessions, System.currentTimeMillis()),
+        )
     }
 
     private fun onCoreReading(reading: CoreReading, frameTimestampMs: Long) {
