@@ -60,13 +60,6 @@ class SensorConnectionService : Service(), BleCaptureListener {
         private const val READING_FRESHNESS_CHECK_MS = 5_000L
         private const val TAG = "SensorConnectionService"
 
-        /**
-         * Boolean extra: scan only for the saved sensor, by address or name.
-         * Used when nobody is looking (after a reboot or an update): Android
-         * pauses unfiltered scans while the screen is off.
-         */
-        const val EXTRA_KNOWN_SENSOR_ONLY = "com.essensor.capture.KNOWN_SENSOR_ONLY"
-
         /** Action: forget the saved sensor and pair the first one found (see [pairNewSensor]). */
         const val ACTION_PAIR_NEW = "com.essensor.capture.PAIR_NEW"
     }
@@ -113,11 +106,25 @@ class SensorConnectionService : Service(), BleCaptureListener {
             silenceWatchdog.reset(nowMs)
             return
         }
-        if (silenceWatchdog.isSilent(nowMs)) {
-            notification.update("Sensor silent, disconnected")
-            // Outside the monitoring job this tick belongs to, which the stop cancels.
-            scope.launch { stopConnection() }
-        }
+        if (silenceWatchdog.isSilent(nowMs)) searchAgainAfterSilence(nowMs)
+    }
+
+    /**
+     * The sensor sent nothing for [SILENCE_TIMEOUT_MS]: drops whatever link or
+     * scan there is and searches again for the saved sensor, keeping
+     * monitoring on. Stopping here lost a whole night (9-10 Dec 2026): the
+     * sensor came back hours later and nothing was listening. Restarting the
+     * scan every timeout also keeps a long one from being downgraded.
+     */
+    private fun searchAgainAfterSilence(nowMs: Long) {
+        silenceWatchdog.reset(nowMs)
+        client.disconnect()
+        core.discardPending()
+        lastReading = CoreReading.EMPTY
+        _reading.value = CoreReading.EMPTY
+        linkTracker.dropped(nowMs)
+        notification.update("Sensor silent, searching again...")
+        client.startScan(reconnect = true)
     }
 
     // Everything that runs only while a connection is wanted. Started in
@@ -237,12 +244,10 @@ class SensorConnectionService : Service(), BleCaptureListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(ConnectionNotification.ID, notification.build())
-        // A null intent is Android restarting the sticky service, at any hour:
-        // like a reboot, nobody is looking, so only the saved sensor.
         if (intent?.action == ACTION_PAIR_NEW) {
             pairNewSensor()
         } else {
-            startConnection(knownSensorOnly = intent?.getBooleanExtra(EXTRA_KNOWN_SENSOR_ONLY, false) ?: true)
+            startConnection()
         }
         return START_STICKY
     }
@@ -268,11 +273,13 @@ class SensorConnectionService : Service(), BleCaptureListener {
      * Starts trying to connect. Safe to call repeatedly: every Home screen
      * that comes up asks again, and a request while already connected or
      * already trying changes nothing (no second scan beside a live link, no
-     * silence watchdog re-armed by the UI). With [knownSensorOnly] the scan
-     * looks only for the saved sensor, which Android keeps delivering with
-     * the screen off.
+     * silence watchdog re-armed by the UI). With a saved sensor the scan
+     * looks only for it, which Android keeps delivering with the screen off:
+     * an unfiltered scan started from Notte at bedtime stayed paused once the
+     * screen went off and lost a night. Only Search and pair, which forgets
+     * the saved sensor first, scans wide.
      */
-    fun startConnection(knownSensorOnly: Boolean = false) {
+    fun startConnection() {
         // Back after a failed storage move, which stopped them.
         ensureReadings()
         if (startMonitoring()) {
@@ -280,13 +287,9 @@ class SensorConnectionService : Service(), BleCaptureListener {
             epochRecorder.open()
         }
         reconnectPolicy.onExplicitConnectRequested()
-        if (client.isBusy) {
-            // A screen asking while a reboot's scan looks for the saved sensor only.
-            if (!knownSensorOnly) client.widenScan()
-            return
-        }
+        if (client.isBusy) return
         notification.update("Scanning...")
-        client.startScan(reconnect = knownSensorOnly)
+        client.startScan(reconnect = true)
     }
 
     /**
@@ -302,7 +305,7 @@ class SensorConnectionService : Service(), BleCaptureListener {
         // The old sensor's silence must not count against the new search:
         // with monitoring already on, startConnection leaves the watchdog alone.
         silenceWatchdog.reset(System.currentTimeMillis())
-        startConnection(knownSensorOnly = false)
+        startConnection()
     }
 
     /**
@@ -317,8 +320,8 @@ class SensorConnectionService : Service(), BleCaptureListener {
 
     /**
      * Drops the link and the periodic tasks, closing the ongoing session:
-     * called by the silence watchdog. No auto-reconnect follows from here;
-     * the Home screen starts monitoring again while it is open and sees
+     * only before a storage move. No auto-reconnect follows from here; the
+     * Home screen starts monitoring again while it is open and sees
      * [isMonitoring] false.
      */
     fun stopConnection() {
@@ -346,8 +349,8 @@ class SensorConnectionService : Service(), BleCaptureListener {
     }
 
     /**
-     * Before the database moves: stops like the silence watchdog does
-     * (session closed, last stages queued, partial epoch written) and stops
+     * Before the database moves: stops monitoring (session closed, last
+     * stages queued, partial epoch written) and stops
      * the readings too, so nothing writes until the process restarts.
      */
     fun shutdownForStorageMove() {
@@ -402,6 +405,9 @@ class SensorConnectionService : Service(), BleCaptureListener {
             decoderDriverId = found.driver.id
         }
         linkTracker.found(found.descriptor, System.currentTimeMillis())
+        // A search that took long (the sensor just plugged in, or the screen
+        // off) must not be judged silent while the new link is coming up.
+        silenceWatchdog.reset(System.currentTimeMillis())
     }
 
     override fun onFirmware(version: String) {

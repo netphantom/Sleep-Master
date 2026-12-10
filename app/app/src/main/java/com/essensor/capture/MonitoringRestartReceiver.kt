@@ -15,8 +15,7 @@ import com.essensor.capture.sensor.SensorPrefs
  * and the permissions granted; the scan looks for that sensor alone, which
  * Android does not pause with the screen off. Bluetooth still off at boot is
  * fine: the silence watchdog waits while it is off, and the service scans
- * when it comes on. A screen asking for a connection widens the scan, in case
- * the saved sensor was replaced.
+ * when it comes on. A replaced sensor is paired from Search and pair.
  */
 class MonitoringRestartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -26,7 +25,6 @@ class MonitoringRestartReceiver : BroadcastReceiver() {
         val sensorKnown = SensorPrefs.lastKnown(context)?.sensor?.address != null
         if (!shouldRestartMonitoring(intent.action, sensorKnown, permissionsGranted)) return
         val start = Intent(context, SensorConnectionService::class.java)
-            .putExtra(SensorConnectionService.EXTRA_KNOWN_SENSOR_ONLY, true)
         try {
             ContextCompat.startForegroundService(context, start)
         } catch (e: IllegalStateException) {

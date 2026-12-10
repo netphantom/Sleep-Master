@@ -72,9 +72,6 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
     private var lastKeepAliveSentAt = -1L
     private var scanning = false
 
-    /** The running scan looks only for [lastFound]. */
-    private var scanningForKnown = false
-
     private val opQueue = ArrayDeque<() -> Unit>()
     private var opInFlight = false
 
@@ -113,10 +110,11 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
 
     /**
      * Scans for a sensor. A [reconnect] scan looks only for the sensor found
-     * last, by address or by exact name: Android pauses unfiltered scans
-     * while the screen is off (8.1+), which would leave a night-time
-     * reconnect waiting for the user to wake the phone. A first scan stays
-     * as filtered as the drivers allow, so a new sensor can still be found.
+     * last (or saved), by address or by exact name: Android pauses unfiltered
+     * scans while the screen is off (8.1+), which would leave a night-time
+     * reconnect waiting for the user to wake the phone. Without a known
+     * sensor, or with [reconnect] false, the scan stays as filtered as the
+     * drivers allow, so a new sensor can still be found.
      */
     fun startScan(reconnect: Boolean = false) {
         if (scanning) return
@@ -126,7 +124,6 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
         listener.onStatus("Scanning...")
         scanning = true
         val filters = scanFilters(reconnect)
-        scanningForKnown = reconnect && lastFound != null
         if (filters == null) {
             scanner.startScan(scanCallback)
         } else {
@@ -156,19 +153,7 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
     fun stopScan() {
         if (!scanning) return
         scanning = false
-        scanningForKnown = false
         adapter.bluetoothLeScanner?.stopScan(scanCallback)
-    }
-
-    /**
-     * Widens a scan that looks only for the saved sensor into the drivers'
-     * scan, e.g. when a screen asks for a connection: the saved sensor may
-     * have been replaced. Nothing changes while connected or not scanning.
-     */
-    fun widenScan() {
-        if (!scanning || !scanningForKnown || gatt != null) return
-        stopScan()
-        startScan(reconnect = false)
     }
 
     /**
@@ -178,7 +163,6 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
      */
     fun onBluetoothOff() {
         scanning = false
-        scanningForKnown = false
         clearOpQueue()
         gatt?.close()
         gatt = null
