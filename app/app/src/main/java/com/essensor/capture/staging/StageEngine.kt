@@ -25,6 +25,8 @@ class StageModelUnavailableException(cause: Throwable) : Exception("sleep stage 
 class StageEngine(
     private val db: SleepDb,
     private val spec: StageModelSpec,
+    /** Whether the night of a session starting then was noted "pets on the bed". */
+    private val petsOnNight: suspend (sessionStartMs: Long) -> Boolean = { false },
     private val classifierFactory: () -> StageClassifier,
 ) {
     private val mutex = Mutex()
@@ -64,8 +66,9 @@ class StageEngine(
                 val rows = db.use { sleepStageEpochDao().getBetween(session.startMs, endMs) }
                 // Cheap checks first: the sequence is only built for sessions
                 // whose stored stages could already be complete.
+                val version = expectedVersion(spec.modelVersion, petsOnNight(session.startMs))
                 val current = rows.isNotEmpty() &&
-                    rows.all { it.modelVersion == spec.modelVersion } &&
+                    rows.all { it.modelVersion == version } &&
                     stageableSequence(session.startMs, endMs).epochStartMs.lastOrNull()
                         .let { lastStageable -> lastStageable == null || rows.last().epochStartMs >= lastStageable }
                 if (current) return@withLock false
@@ -91,7 +94,9 @@ class StageEngine(
         // CPU work off the caller's thread (the service's is the main one);
         // the lock was taken on the caller's, so queueing order is kept.
         val probabilities = withContext(Dispatchers.Default) { model.classify(sequence.inputs) }
-        val rows = sequence.epochStartMs.indices.map { i ->
+        val pets = petsOnNight(startMs)
+        val version = expectedVersion(spec.modelVersion, pets)
+        val modelRows = sequence.epochStartMs.indices.map { i ->
             val p = probabilities[i]
             SleepStageEpoch(
                 epochStartMs = sequence.epochStartMs[i],
@@ -100,8 +105,14 @@ class StageEngine(
                 pLight = p[1],
                 pDeep = p[2],
                 pRem = p[3],
-                modelVersion = spec.modelVersion,
+                modelVersion = version,
             )
+        }
+        val rows = if (pets) {
+            val features = db.use { sleepEpochFeatureDao().getBetween(startMs, endMs) }.associateBy { it.epochStartMs }
+            PetsWakeFilter.apply(modelRows, features)
+        } else {
+            modelRows
         }
         db.use { sleepStageEpochDao().replaceBetween(startMs, endMs, rows) }
         return rows.size
@@ -127,3 +138,10 @@ class StageEngine(
     }
 
 }
+
+/**
+ * The version stored with a session's stages: the model's, plus "+pets" for a
+ * night noted with pets on the bed, so toggling the note makes [StageEngine.backfill]
+ * see the stored stages as stale and restage the night.
+ */
+fun expectedVersion(base: String, pets: Boolean): String = if (pets) "$base+pets" else base

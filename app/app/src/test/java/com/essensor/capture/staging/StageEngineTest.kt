@@ -240,4 +240,65 @@ class StageEngineTest {
         assertEquals(listOf(1L, 2L, 4L), recomputed)
         assertTrue(stages.rows.values.none { it.modelVersion == "old" })
     }
+
+    private fun petsEngine(features: List<SleepEpochFeature>, stages: FakeStageDao, classifier: StageClassifier, pets: () -> Boolean) =
+        StageEngine(FakeSleepDb(FakeDaos(features = FakeFeatureDao(features), stages = stages)), spec, { pets() }) { classifier }
+
+    /** Says WAKE where the epoch moves (identity spec: raw movement), LIGHT elsewhere. */
+    private inner class WakeOnMovementClassifier : StageClassifier {
+        private val movement = spec.featureOrder.indexOf("movementIntensityPeak")
+        override fun classify(inputs: List<FloatArray>) = inputs.map {
+            if (it[movement] > 1f) floatArrayOf(0.7f, 0.1f, 0.15f, 0.05f) else floatArrayOf(0.1f, 0.6f, 0.2f, 0.1f)
+        }
+        override fun close() = Unit
+    }
+
+    @Test
+    fun petsNightWritesPetsVersion() = runBlocking {
+        val stages = FakeStageDao()
+        petsEngine(contiguous(10), stages, FakeClassifier()) { true }.recompute(0L, end)
+        assertTrue(stages.rows.values.all { it.modelVersion == "test-model+pets" })
+    }
+
+    @Test
+    fun petsNightAppliesTheWakeFilter() = runBlocking {
+        val calm = (0 until 8).map { epoch(it * EPOCH_MS) }
+        val catMoves = (8 until 14).map { epoch(it * EPOCH_MS).copy(movementIntensityPeak = 5.0) }
+        val stages = FakeStageDao()
+        petsEngine(calm + catMoves, stages, WakeOnMovementClassifier()) { true }.recompute(0L, 13 * EPOCH_MS)
+        // Epoch 8 moves with no arousal after a calm baseline: the model's
+        // wake becomes its best sleep stage (DEEP), the probabilities stay.
+        assertEquals(2, stages.rows.getValue(8 * EPOCH_MS).stage)
+        assertEquals(0.7f, stages.rows.getValue(8 * EPOCH_MS).pWake, 1e-6f)
+        assertEquals(1, stages.rows.getValue(0L).stage)
+    }
+
+    @Test
+    fun backfillTwiceRecomputesOnce() = runBlocking {
+        val session = SleepSession(1, 0L, end)
+        val stages = FakeStageDao()
+        val engine = petsEngine(contiguous(14), stages, FakeClassifier()) { true }
+        assertEquals(listOf(1L), engine.backfill(listOf(session)))
+        assertEquals(emptyList<Long>(), engine.backfill(listOf(session)))
+    }
+
+    @Test
+    fun togglingPetsMakesBackfillRecompute() = runBlocking {
+        val session = SleepSession(1, 0L, end)
+        val stages = FakeStageDao()
+        var pets = false
+        val engine = petsEngine(contiguous(14), stages, FakeClassifier()) { pets }
+        engine.backfill(listOf(session))
+        pets = true
+        assertEquals(listOf(1L), engine.backfill(listOf(session)))
+        assertTrue(stages.rows.values.all { it.modelVersion == "test-model+pets" })
+    }
+
+    @Test
+    fun backfillWithPetsAndNoFeaturesDoesNothing() = runBlocking {
+        val stages = FakeStageDao()
+        val engine = petsEngine(emptyList(), stages, FakeClassifier()) { true }
+        assertEquals(emptyList<Long>(), engine.backfill(listOf(SleepSession(1, 0L, end))))
+        assertTrue(stages.rows.isEmpty())
+    }
 }

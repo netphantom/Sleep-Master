@@ -11,6 +11,7 @@ import com.essensor.capture.nights.groupNights
 import com.essensor.capture.nights.NightRepository
 import com.essensor.capture.nights.NightsAndNaps
 import com.essensor.capture.nights.ScoredNight
+import com.essensor.capture.SensorConnectionService
 import com.essensor.capture.notes.ChecklistItem
 import com.essensor.capture.notes.PreSleepNote
 import com.essensor.capture.notes.toggled
@@ -172,6 +173,8 @@ class HistoryViewModel(
         _noteForSelectedDate.value = updated
         viewModelScope.launch {
             store.use { preSleepNoteDao().upsert(updated) }
+            // The pets note changes how that night is staged.
+            if (item == ChecklistItem.PETS) SensorConnectionService.requestRestage(getApplication())
             loadEffects()
             loadCorrelations(store.use { sleepSessionDao().getAll() })
         }

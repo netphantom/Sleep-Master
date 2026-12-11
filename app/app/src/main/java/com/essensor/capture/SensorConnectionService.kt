@@ -62,6 +62,16 @@ class SensorConnectionService : Service(), BleCaptureListener {
 
         /** Action: forget the saved sensor and pair the first one found (see [pairNewSensor]). */
         const val ACTION_PAIR_NEW = "com.essensor.capture.PAIR_NEW"
+        /** Restage the closed sessions whose stored stages are stale (e.g. the pets note changed). */
+        const val ACTION_RESTAGE = "com.essensor.capture.RESTAGE"
+
+        /** Asks the service to restage, starting it if needed; the connection is left as it is. */
+        fun requestRestage(context: Context) {
+            androidx.core.content.ContextCompat.startForegroundService(
+                context,
+                Intent(context, SensorConnectionService::class.java).setAction(ACTION_RESTAGE),
+            )
+        }
     }
 
     private val binder = LocalBinder()
@@ -215,6 +225,10 @@ class SensorConnectionService : Service(), BleCaptureListener {
             StageEngine(
                 store,
                 loadStageModelSpec(assets),
+                petsOnNight = { startMs ->
+                    val night = nightOf(startMs, java.time.ZoneId.systemDefault()).toEpochDay()
+                    store.use { preSleepNoteDao().getByDay(night) }?.pets == true
+                },
             ) { LiteRtStageClassifier.fromAssets(assets) }
         } catch (e: Exception) {
             Log.e(TAG, "sleep stage model unavailable, stages disabled", e)
@@ -246,6 +260,8 @@ class SensorConnectionService : Service(), BleCaptureListener {
         startForeground(ConnectionNotification.ID, notification.build())
         if (intent?.action == ACTION_PAIR_NEW) {
             pairNewSensor()
+        } else if (intent?.action == ACTION_RESTAGE) {
+            scope.launch { stageScheduler.backfill() }
         } else {
             startConnection()
         }

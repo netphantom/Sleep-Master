@@ -243,7 +243,11 @@ class NightViewModel(application: Application) : AndroidViewModel(application) {
         val current = _tonightNote.value?.takeIf { it.epochDay == epochDay } ?: PreSleepNote(epochDay = epochDay)
         val updated = current.toggled(item)
         _tonightNote.value = updated
-        viewModelScope.launch { store.use { preSleepNoteDao().upsert(updated) } }
+        viewModelScope.launch {
+            store.use { preSleepNoteDao().upsert(updated) }
+            // The pets note changes how the night is staged.
+            if (item == ChecklistItem.PETS) SensorConnectionService.requestRestage(getApplication())
+        }
     }
 
     override fun onCleared() {
