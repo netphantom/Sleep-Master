@@ -1,3 +1,5 @@
+import numpy as np
+import pytest
 import pandas as pd
 
 from sleepstage.dataset import (
@@ -5,6 +7,7 @@ from sleepstage.dataset import (
     apply_normalization,
     build_sequences,
     fit_normalization,
+    normalize_per_night,
     split_subjects,
 )
 
@@ -57,3 +60,39 @@ def test_build_sequences_pads_to_max_length_and_preserves_subject_order():
     assert y.shape == (2, 2)
     assert y[0].tolist() == [0, 1]  # subject "a": both real epochs
     assert y[1, 0] == 2  # subject "b": first epoch real
+
+
+def _night(subject, hr, movement=None):
+    n = len(hr)
+    return pd.DataFrame({
+        "subject_id": [subject] * n,
+        "heartRateBpmMean": hr,
+        "movementIntensityPeak": movement if movement is not None else [1.0] * n,
+        "respRateReliableFraction": [1.0] * n,
+    })
+
+
+def test_normalize_per_night_robust_z():
+    out = normalize_per_night(_night("a", [50.0, 55.0, 60.0, 65.0, 70.0]), "subject_id")
+    assert list(out["heartRateBpmMean"]) == pytest.approx([-1.0, -0.5, 0.0, 0.5, 1.0])
+
+
+def test_normalize_per_night_log1p_movement():
+    raw = [0.0, 1.0, 3.0, 7.0, 15.0]
+    out = normalize_per_night(_night("a", [60.0] * 5, raw), "subject_id")
+    logged = np.log1p(raw)
+    q1, med, q3 = np.percentile(logged, [25, 50, 75])
+    assert list(out["movementIntensityPeak"]) == pytest.approx(list((logged - med) / (q3 - q1)))
+
+
+def test_normalize_per_night_constant_column_gives_zeros():
+    out = normalize_per_night(_night("a", [60.0] * 5), "subject_id")
+    assert list(out["respRateReliableFraction"]) == [0.0] * 5
+    assert list(out["heartRateBpmMean"]) == [0.0] * 5
+
+
+def test_normalize_per_night_is_per_subject():
+    both = pd.concat([_night("a", [50.0, 55.0, 60.0, 65.0, 70.0]), _night("b", [80.0, 85.0, 90.0, 95.0, 100.0])])
+    out = normalize_per_night(both, "subject_id")
+    for subject in ("a", "b"):
+        assert out[out["subject_id"] == subject]["heartRateBpmMean"].median() == pytest.approx(0.0)

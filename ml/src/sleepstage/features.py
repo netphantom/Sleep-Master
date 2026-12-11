@@ -34,7 +34,7 @@ import pyedflib
 from scipy import signal
 
 from sleepstage import beat_detector_ffi
-from sleepstage.dataset import EPOCH_FEATURE_COLUMNS
+from sleepstage.dataset import EXTRACTED_COLUMNS, HRV_COLUMNS, HRV_PRESENT_COLUMN
 from sleepstage.noise_injection import NoiseProfile, apply_noise
 
 HEART_BAND_HZ = (0.8, 3.0)
@@ -366,15 +366,28 @@ def extract_epoch_features(
         hrv = _hrv_for_epoch((epoch_index + 1) * epoch_seconds, heart_peak_times, breath_peak_times)
         rows.append(epoch.row(epoch_index, hrv))
 
-    return pd.DataFrame(rows, columns=["epoch_index", *EPOCH_FEATURE_COLUMNS, "hrvAvailable"])
+    return pd.DataFrame(rows, columns=["epoch_index", *EXTRACTED_COLUMNS, "hrvAvailable"])
 
 
 def shift_to_centred_window(df: pd.DataFrame) -> pd.DataFrame:
     """A trailing window of 9 epochs is centred on the epoch 4 positions
     earlier: re-attributing the HRV columns to epoch_index - 4 turns the live
     estimate into the centred version, which is the shape validated in the
-    literature. The last 4 epochs have no centred version and are dropped."""
+    literature. The last 4 epochs have no centred version: their HRV columns
+    (hrvAvailable included) are NaN."""
     hrv_columns = [c for c in df.columns if c.startswith("hrv")]
     shifted = df.copy()
     shifted[hrv_columns] = df[hrv_columns].shift(-HRV_WINDOW_CENTRE_OFFSET_EPOCHS)
-    return shifted.dropna(subset=hrv_columns).reset_index(drop=True)
+    return shifted.reset_index(drop=True)
+
+
+def centred_with_presence(df: pd.DataFrame) -> pd.DataFrame:
+    """Every epoch of [df] with its centred HRV and hrvPresent: 1 where the
+    centred window was usable, else 0 with every HRV column exactly 0, the
+    way the phone feeds an epoch without HRV."""
+    centred = shift_to_centred_window(df)
+    columns = [c for c in HRV_COLUMNS if c in centred.columns]
+    present = (centred["hrvAvailable"] == 1.0) & centred[columns].notna().all(axis=1)
+    centred[HRV_PRESENT_COLUMN] = present.astype(float)
+    centred.loc[~present, columns] = 0.0
+    return centred

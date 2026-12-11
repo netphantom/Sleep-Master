@@ -1,6 +1,6 @@
 """The phone rebuilds the model's input sequence in Kotlin
-(StageSequenceBuilder); training builds it here (shift_to_centred_window, then
-dropping epochs without HRV). Both are checked against the same fixture,
+(StageSequenceBuilder); training builds it here (centred_with_presence: every
+epoch, hrvPresent 0 and HRV 0 where the centred window is missing). Both are checked against the same fixture,
 app/app/src/test/resources/sleepstage/sequence_fixture.json, so the two
 languages cannot drift apart: this test pins the fixture to the Python
 behaviour, StageSequenceBuilderFixtureTest pins Kotlin to the fixture."""
@@ -11,11 +11,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from sleepstage.dataset import EPOCH_FEATURE_COLUMNS
-from sleepstage.features import shift_to_centred_window
+from sleepstage.dataset import EPOCH_FEATURE_COLUMNS, EXTRACTED_COLUMNS, HRV_COLUMNS
+from sleepstage.features import centred_with_presence
 
 FIXTURE = Path(__file__).resolve().parents[2] / "app/app/src/test/resources/sleepstage/sequence_fixture.json"
-HRV_COLUMNS = [c for c in EPOCH_FEATURE_COLUMNS if c.startswith("hrv")]
 UNAVAILABLE = (2, 9)
 
 
@@ -23,7 +22,7 @@ def device_rows(n: int = 14, seed: int = 7) -> pd.DataFrame:
     """Rows as the device stores them: HRV of the window ending at the epoch,
     NaN with hrvAvailable 0 where the window was not usable."""
     rng = np.random.default_rng(seed)
-    frame = pd.DataFrame(np.round(rng.normal(50.0, 10.0, size=(n, len(EPOCH_FEATURE_COLUMNS))), 3), columns=EPOCH_FEATURE_COLUMNS)
+    frame = pd.DataFrame(np.round(rng.normal(50.0, 10.0, size=(n, len(EXTRACTED_COLUMNS))), 3), columns=EXTRACTED_COLUMNS)
     frame.insert(0, "epoch_index", range(n))
     frame["hrvAvailable"] = 1.0
     for index in UNAVAILABLE:
@@ -33,8 +32,7 @@ def device_rows(n: int = 14, seed: int = 7) -> pd.DataFrame:
 
 
 def training_sequence(rows: pd.DataFrame) -> list[dict]:
-    centred = shift_to_centred_window(rows)
-    centred = centred[centred["hrvAvailable"] == 1.0]
+    centred = centred_with_presence(rows)
     return [
         {"epoch_index": int(row["epoch_index"]), "features": [float(row[c]) for c in EPOCH_FEATURE_COLUMNS]}
         for _, row in centred.iterrows()
@@ -61,9 +59,13 @@ def test_the_shared_fixture_matches_the_training_shift():
 
 
 def test_the_fixture_covers_epochs_without_hrv_and_the_tail():
-    expected = [e["epoch_index"] for e in fixture_payload()["expected"]]
-    # Left out: the epochs whose t+4 row has no HRV (rows 2 and 9 -> epoch 5) and the last 4.
-    assert expected == [i for i in range(10) if i + 4 not in UNAVAILABLE]
+    expected = fixture_payload()["expected"]
+    # Every epoch is in the sequence. hrvPresent is 0 where the t+4 row has no
+    # HRV (row 9 -> epoch 5) and on the last 4, which have no t+4 row.
+    assert [e["epoch_index"] for e in expected] == list(range(14))
+    present_at = EPOCH_FEATURE_COLUMNS.index("hrvPresent")
+    absent = [e["epoch_index"] for e in expected if e["features"][present_at] == 0.0]
+    assert absent == [i for i in range(14) if i + 4 in UNAVAILABLE or i + 4 >= 14]
 
 
 def write() -> None:

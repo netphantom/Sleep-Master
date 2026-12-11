@@ -5,7 +5,7 @@ sequence construction for the GRU/LSTM model."""
 import numpy as np
 import pandas as pd
 
-EPOCH_FEATURE_COLUMNS = [
+BASE_COLUMNS = [
     "heartRateBpmMean",
     "heartRateVariabilityMsMean",
     "heartRateReliableFraction",
@@ -14,10 +14,12 @@ EPOCH_FEATURE_COLUMNS = [
     "respRateReliableFraction",
     "movementIntensityPeak",
     "subSampleCount",
-    # HRV computed in the core over the 270s window (9 epochs).
-    # hrvAvailable is left out on purpose: it is used to drop the epoch, it is
-    # not a feature. The order is that of the feature_order exported in the
-    # sidecar and of the Room table's columns.
+]
+
+# HRV computed in the core over the 270s window (9 epochs), centred on the
+# epoch. When the window was not usable the epoch is still staged: these read
+# exactly 0 and HRV_PRESENT_COLUMN is 0.
+HRV_COLUMNS = [
     "hrvHrMean",
     "hrvHrStd",
     "hrvSdnnMs",
@@ -39,6 +41,34 @@ EPOCH_FEATURE_COLUMNS = [
     "hrvRespRateStdMs",
     "hrvBeatCoverage",
 ]
+
+HRV_PRESENT_COLUMN = "hrvPresent"
+
+# The columns of a feature row as the device stores it (and extraction
+# writes it), hrvAvailable aside.
+EXTRACTED_COLUMNS = [*BASE_COLUMNS, *HRV_COLUMNS]
+
+# The order is that of the feature_order exported in the sidecar.
+EPOCH_FEATURE_COLUMNS = [*BASE_COLUMNS, HRV_PRESENT_COLUMN, *HRV_COLUMNS]
+
+# Base columns centred and scaled on each night's own median and IQR before
+# the global z-score: the sensor and MESA differ in scale (night 1 on the
+# phone sat 2-3 training SDs away on several of these), not in how they move
+# within a night. Movement is log1p'd first: its peaks span decades.
+PER_NIGHT_COLUMNS = [
+    "heartRateBpmMean",
+    "heartRateVariabilityMsMean",
+    "heartRateReliableFraction",
+    "respRateBpmMean",
+    "respRateVariabilityMsMean",
+    "respRateReliableFraction",
+    "movementIntensityPeak",
+]
+LOG1P_COLUMNS = ["movementIntensityPeak"]
+# Below this IQR a night's column counts as constant and reads 0.
+PER_NIGHT_MIN_IQR = 1e-9
+# The phone does not normalise a session shorter than this (in epochs).
+PER_NIGHT_MIN_EPOCHS = 20
 
 
 def split_subjects(subject_ids: list[str], train_frac: float, val_frac: float, seed: int) -> dict[str, list[str]]:
@@ -105,3 +135,25 @@ def build_sequences(
         y[i, :n] = g[label_col].to_numpy(dtype=np.int64)
 
     return X, y, subject_order
+
+
+def normalize_per_night(df: pd.DataFrame, subject_col: str) -> pd.DataFrame:
+    """PER_NIGHT_COLUMNS present in [df] as (x - median) / IQR of the
+    subject's own night (numpy linear percentiles), after log1p for
+    LOG1P_COLUMNS; a constant column becomes 0. Other columns untouched."""
+    result = df.copy()
+    columns = [c for c in PER_NIGHT_COLUMNS if c in df.columns]
+    # Positions, not index labels: a concatenated frame repeats its labels.
+    subjects = df[subject_col].to_numpy()
+    for col in columns:
+        values = df[col].to_numpy(dtype=float)
+        if col in LOG1P_COLUMNS:
+            values = np.log1p(values)
+        out = np.zeros(len(values))
+        for subject in pd.unique(subjects):
+            at = subjects == subject
+            q1, med, q3 = np.percentile(values[at], [25, 50, 75])
+            iqr = q3 - q1
+            out[at] = (values[at] - med) / iqr if iqr > PER_NIGHT_MIN_IQR else 0.0
+        result[col] = out
+    return result

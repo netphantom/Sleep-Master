@@ -1,13 +1,12 @@
 """The copies of core values that ml/ still keeps by hand, checked against the core."""
 
 from sleepstage import beat_detector_ffi, features, noise_injection
-from sleepstage.dataset import EPOCH_FEATURE_COLUMNS
+from sleepstage.dataset import HRV_COLUMNS
 
 
 def test_hrv_columns_follow_the_core_fields_in_order():
     core_columns = [beat_detector_ffi.HRV_COLUMN_FOR_FIELD[n] for n in beat_detector_ffi.HRV_FIELD_NAMES]
-    hrv_columns = [c for c in EPOCH_FEATURE_COLUMNS if c.startswith("hrv")]
-    assert hrv_columns == core_columns
+    assert HRV_COLUMNS == [c for c in core_columns if c != "hrvAvailable"]
 
 
 def test_column_names_match_the_room_columns():

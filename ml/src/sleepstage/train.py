@@ -33,7 +33,7 @@ from sleepstage.evaluate import evaluate
 from sleepstage.features import (
     HRV_WINDOW_CENTRE_OFFSET_EPOCHS,
     extract_epoch_features,
-    shift_to_centred_window,
+    centred_with_presence,
 )
 from sleepstage.labels import SleepClass, map_to_four_class, parse_profusion_xml
 from sleepstage.noise_injection import NoiseProfile, calibrate_from_fixtures
@@ -182,13 +182,11 @@ def build_subject_frame(
             f"(tolerance {EPOCH_COUNT_TOLERANCE}): refusing to align them"
         )
     # The device's HRV window ends at the current epoch; the model learns the
-    # centred version, so the HRV columns move back by the centre offset and
-    # the last epochs of the night, which have none, drop out of training.
-    centred = shift_to_centred_window(features)
-    # An epoch whose window was not usable has no HRV and, in production, no
-    # stage: training on its zeros would teach the model an input the device
-    # never feeds it (spec, error handling).
-    centred = centred[centred["hrvAvailable"] == 1.0]
+    # centred version, so the HRV columns move back by the centre offset.
+    # Every epoch is staged, with or without HRV: where the centred window was
+    # not usable (or does not exist, the last 4 epochs) hrvPresent is 0 and
+    # the HRV columns read exactly 0, as the phone feeds them.
+    centred = centred_with_presence(features)
     merged = centred.merge(labels, on="epoch_index", how="inner")
     merged.insert(0, "subject_id", subject.subject_id)
     return merged

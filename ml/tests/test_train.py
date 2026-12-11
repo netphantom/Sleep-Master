@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from sleepstage.dataset import HRV_COLUMNS
 from sleepstage.train import build_subject_frame, collect_subjects, main, sample_weights, train_model
 from tests.synthetic_edf import write_synthetic_edf
 
@@ -137,11 +138,10 @@ def test_padding_from_unequal_night_lengths_never_reaches_the_metrics(tmp_path):
     # really is padded -- with a single test subject there is no padding at all
     # and this test would prove nothing.
     dataset_dir = tmp_path / "dataset"
-    # Every night loses 8 epochs to the centred HRV window (4 without a full
-    # window at the start, 4 without a centred version at the end), so the
-    # scored length is the written one minus 8.
+    # Every epoch is kept, with or without HRV: the scored length is the
+    # written one.
     written = {1: 12, 2: 16, 3: 20, 4: 24, 5: 28, 6: 32, 7: 36}
-    epoch_counts = {index: count - 8 for index, count in written.items()}
+    epoch_counts = dict(written)
     for index, count in written.items():
         _write_dataset_subject(dataset_dir, f"mesa-sleep-{index:04d}", index, [0, 2, 2, 5] * (count // 4))
 
@@ -212,11 +212,16 @@ def test_subject_frame_is_trained_on_the_centred_hrv_window(tmp_path):
 
     subjects = collect_subjects(dataset_dir)
     frame = build_subject_frame(subjects[0], dataset_dir, None, seed=0)
-    # An epoch without HRV is left out of training. The first full 270 s
-    # window closes at epoch 8, that is centred epoch 4: epochs 0-3 have no
-    # HRV, and the last 4 have no centred version.
-    assert (frame["hrvAvailable"] == 1.0).all()
-    assert list(frame["epoch_index"]) == list(range(4, len(stages) - 4))
+    # Every epoch is kept: the model stages it with or without HRV. The first
+    # full 270 s window closes at epoch 8, that is centred epoch 4: epochs 0-3
+    # have no HRV, and the last 4 have no centred version. There hrvPresent is
+    # 0 and every HRV column reads exactly 0.
+    assert list(frame["epoch_index"]) == list(range(len(stages)))
+    absent = list(range(4)) + list(range(len(stages) - 4, len(stages)))
+    present = frame["hrvPresent"].to_numpy()
+    assert [i for i, p in enumerate(present) if p == 0.0] == absent
+    assert (frame.loc[frame["hrvPresent"] == 0.0, HRV_COLUMNS] == 0.0).all().all()
+    assert not frame[HRV_COLUMNS].isna().any().any()
 
     output_dir = tmp_path / "artifacts"
     assert main([

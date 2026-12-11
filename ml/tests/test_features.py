@@ -8,7 +8,7 @@ import pytest
 import pandas as pd
 
 from sleepstage.features import extract_epoch_features, shift_to_centred_window
-from sleepstage.dataset import EPOCH_FEATURE_COLUMNS
+from sleepstage.dataset import EXTRACTED_COLUMNS
 from sleepstage.noise_injection import NoiseProfile
 from sleepstage.noise_injection import calibrate_from_fixtures
 from tests.synthetic_edf import write_synthetic_edf
@@ -66,7 +66,7 @@ def test_extract_epoch_features_produces_expected_columns_and_epoch_count(synthe
 
     # hrvAvailable is appended after the features: it is not a model input,
     # it is used to drop the epoch.
-    assert list(df.columns) == ["epoch_index", *EPOCH_FEATURE_COLUMNS, "hrvAvailable"]
+    assert list(df.columns) == ["epoch_index", *EXTRACTED_COLUMNS, "hrvAvailable"]
     assert len(df) == 3  # 90s / 30s epochs
 
     # ~60bpm synthetic signal should be recovered within a reasonable margin.
@@ -192,12 +192,12 @@ def test_extract_epoch_features_fills_the_hrv_columns(tmp_path):
 
     df = extract_epoch_features(edf_path, epoch_seconds=30)
 
-    assert list(df.columns) == ["epoch_index", *EPOCH_FEATURE_COLUMNS, "hrvAvailable"]
+    assert list(df.columns) == ["epoch_index", *EXTRACTED_COLUMNS, "hrvAvailable"]
     late = df[df["epoch_index"] >= 9]
     assert (late["hrvAvailable"] == 1.0).all(), "after 9 epochs the window is full"
     assert late["hrvHrMean"].between(50, 70).all(), "the synthetic signal is at 60 bpm"
     assert (df.loc[df["epoch_index"] < 4, "hrvAvailable"] == 0.0).all(), "the first epochs have no window"
-    assert df[[*EPOCH_FEATURE_COLUMNS]].notna().all().all()
+    assert df[[*EXTRACTED_COLUMNS]].notna().all().all()
 
 
 def test_shift_to_centred_window_moves_hrv_back_four_epochs():
@@ -210,7 +210,8 @@ def test_shift_to_centred_window_moves_hrv_back_four_epochs():
 
     shifted = shift_to_centred_window(df)
 
-    assert len(shifted) == 6, "the last 4 epochs have no centred version"
+    assert len(shifted) == 10, "every epoch is kept"
+    assert shifted.loc[6:, "hrvHrMean"].isna().all(), "the last 4 epochs have no centred version"
     assert shifted.loc[0, "hrvHrMean"] == 4.0, "epoch 0 takes the window that ends at epoch 4"
     assert shifted.loc[0, "heartRateBpmMean"] == 60.0, "the non-HRV columns do not shift"
 
