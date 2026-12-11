@@ -347,3 +347,16 @@ def test_drop_hrv_runs_leaves_padding_and_absent_epochs_alone():
     dropped = drop_hrv_runs(X, [50], 0, [1, 2], rate=1.0, rng=np.random.default_rng(0))
     assert (dropped[0, :50, 0] == -1.0).all()
     assert (dropped[0, 50:] == 0.0).all()
+
+
+def test_trim_to_sleep_period_keeps_the_margin_around_first_and_last_sleep():
+    import pandas as pd
+    from sleepstage.train import trim_to_sleep_period
+
+    labels = [0] * 50 + [1, 2, 0, 3] + [0] * 50
+    night = pd.DataFrame({"subject_id": "a", "epoch_index": range(len(labels)), "label": labels})
+    other = pd.DataFrame({"subject_id": "b", "epoch_index": range(5), "label": [0] * 5})
+    out = trim_to_sleep_period(pd.concat([night, other]), margin_epochs=20)
+    kept = out[out["subject_id"] == "a"]["epoch_index"].tolist()
+    assert kept == list(range(30, 74))
+    assert out[out["subject_id"] == "b"].empty, "a night without sleep has no sleep period"

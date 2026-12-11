@@ -134,6 +134,22 @@ def drop_hrv_runs(
     return out
 
 
+def trim_to_sleep_period(frame: pd.DataFrame, margin_epochs: int) -> pd.DataFrame:
+    """Each night cut to its sleep period: from [margin_epochs] before the
+    first epoch scored as sleep to [margin_epochs] after the last one. MESA
+    records hours of wake around the night; a phone session starts with the
+    sleeper already in bed. A night with no sleep is dropped."""
+    kept = []
+    for _, night in frame.groupby("subject_id", sort=False):
+        night = night.sort_values("epoch_index")
+        asleep = night.loc[night["label"] != int(SleepClass.WAKE), "epoch_index"]
+        if asleep.empty:
+            continue
+        first, last = asleep.min() - margin_epochs, asleep.max() + margin_epochs
+        kept.append(night[(night["epoch_index"] >= first) & (night["epoch_index"] <= last)])
+    return pd.concat(kept, ignore_index=True) if kept else frame.iloc[0:0]
+
+
 def train_model(
     X_train: np.ndarray,
     y_train: np.ndarray,
@@ -295,6 +311,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         default=None,
         help="CSV file to read the extracted feature/label frame from, or write it to on the first run "
         "(extraction over the real dataset costs ~20 minutes, which makes model experiments impractical)",
+    )
+    parser.add_argument(
+        "--sleep-period-margin",
+        type=int,
+        default=None,
+        help="train and test on each night's sleep period only, with this many epochs of margin (default: whole night)",
     )
     parser.add_argument(
         "--no-per-night",
@@ -500,6 +522,8 @@ def main(argv: list[str] | None = None) -> int:
     frame = _load_feature_frame(args)
     if frame is None:
         return 1
+    if args.sleep_period_margin is not None:
+        frame.everything = trim_to_sleep_period(frame.everything, args.sleep_period_margin)
     per_night_columns = [] if args.no_per_night else PER_NIGHT_COLUMNS
     prepared = _prepare(frame.everything, args.seed, frame.subject_count, per_night_columns)
     if prepared is None:
