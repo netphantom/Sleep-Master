@@ -36,10 +36,11 @@ class LiteRtGoldenTest {
         assertEquals(spec.modelVersion, golden.getString("model_version"))
 
         val rawRows = golden.getJSONArray("inputs_raw")
-        val inputs = (0 until rawRows.length()).map { row ->
+        // The golden rows are one night: the same per-night step as training.
+        val inputs = spec.inputsForNight((0 until rawRows.length()).map { row ->
             val values = rawRows.getJSONArray(row)
-            spec.normalize(DoubleArray(values.length()) { values.getDouble(it) })
-        }
+            DoubleArray(values.length()) { values.getDouble(it) }
+        })
         val actual = LiteRtStageClassifier.fromAssets(appAssets).use { it.classify(inputs) }
 
         val expected = golden.getJSONArray("probabilities")

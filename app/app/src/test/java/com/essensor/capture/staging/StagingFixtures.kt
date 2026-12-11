@@ -15,6 +15,20 @@ fun identitySpec(): StageModelSpec {
     return StageModelSpec.parse(json, "test-model")
 }
 
+/**
+ * The asset's feature order with identity statistics (hrvPresent excepted:
+ * (0.5, 0.5), as exported) and the asset's per-night block.
+ */
+fun perNightSpec(): StageModelSpec {
+    val real = org.json.JSONObject(realNormalizationStatsJson())
+    val order = StageModelSpec.parse(realNormalizationStatsJson(), "real").featureOrder
+    val stats = order.joinToString(",") { if (it == "hrvPresent") "\"$it\": [0.5, 0.5]" else "\"$it\": [0.0, 1.0]" }
+    val json = "{\"feature_order\": [${order.joinToString(",") { "\"$it\"" }}], \"stats\": {$stats}, " +
+        "\"per_night\": ${real.getJSONObject("per_night")}, \"hrv_present_feature\": \"hrvPresent\", " +
+        "\"hrv_columns\": ${real.getJSONArray("hrv_columns")}}"
+    return StageModelSpec.parse(json, "test-model")
+}
+
 /** One epoch with every column filled; hrvHrMean = hr + 1000 tells rows apart. */
 fun epoch(startMs: Long, hrv: Boolean = true, hr: Double = 60.0) = SleepEpochFeature(
     epochStartMs = startMs,

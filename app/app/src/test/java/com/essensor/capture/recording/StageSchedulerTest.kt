@@ -52,7 +52,7 @@ class StageSchedulerTest {
         assertFalse(classifier.closed)
         rowClosed.complete(Unit)
         closing.join()
-        assertEquals((0 until 6).map { it * EPOCH_MS }, stages.rows.keys.toList())
+        assertEquals((0 until 10).map { it * EPOCH_MS }, stages.rows.keys.toList())
         assertTrue(classifier.closed)
     }
 

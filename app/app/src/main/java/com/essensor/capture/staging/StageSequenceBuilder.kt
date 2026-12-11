@@ -35,8 +35,11 @@ private val BASE: Map<String, (SleepEpochFeature) -> Double?> = mapOf(
 private val HRV: Map<String, (SleepEpochFeature) -> Double?> =
     HrvValues.COLUMNS.zip(HrvValues.GETTERS).associate { (column, get) -> column to { epoch: SleepEpochFeature -> epoch.hrv?.let(get) } }
 
+/** The 0/1 input saying whether the epoch's centred HRV window was usable. */
+const val HRV_PRESENT_FEATURE = "hrvPresent"
+
 /** Every feature name this app can compute; the asset's order picks from these. */
-internal val FEATURE_READERS: Set<String> = BASE.keys + HRV.keys
+internal val FEATURE_READERS: Set<String> = BASE.keys + HRV.keys + HRV_PRESENT_FEATURE
 
 /** A model input column: the 8 base columns from [base], the 20 HRV ones from [hrv]. */
 fun featureValue(name: String, base: SleepEpochFeature, hrv: SleepEpochFeature): Double {
@@ -51,23 +54,29 @@ data class StageSequence(val epochStartMs: List<Long>, val inputs: List<FloatArr
 object StageSequenceBuilder {
     /**
      * The model's input sequence for a session, built the way ml/train.py
-     * builds a night: an epoch whose centred HRV window is missing gets no
-     * stage and is simply left out, and the sequence goes on with the next
-     * one (no placeholder, the GRU state flows across). [epochs] is ordered
-     * by time.
+     * builds a night: every epoch, with the HRV of the row 4 epochs later
+     * (the centred window) when that row is there, ~120 s later and usable;
+     * otherwise hrvPresent 0 and every HRV input 0. A session shorter than
+     * the spec's per-night minimum gets no sequence. [epochs] is ordered by
+     * time.
      */
     fun build(epochs: List<SleepEpochFeature>, spec: StageModelSpec): StageSequence {
-        val starts = mutableListOf<Long>()
-        val inputs = mutableListOf<FloatArray>()
-        for (i in 0 until epochs.size - HRV_CENTRE_OFFSET_EPOCHS) {
+        if (epochs.isEmpty() || epochs.size < spec.perNightMinEpochs) return StageSequence(emptyList(), emptyList())
+        val raw = epochs.indices.map { i ->
             val base = epochs[i]
-            val hrv = epochs[i + HRV_CENTRE_OFFSET_EPOCHS]
-            val offset = hrv.epochStartMs - base.epochStartMs - HRV_CENTRE_OFFSET_EPOCHS * EPOCH_MS
-            if (!hrv.hrvAvailable || abs(offset) > HRV_ALIGN_TOLERANCE_MS) continue
-            val raw = DoubleArray(spec.featureOrder.size) { featureValue(spec.featureOrder[it], base, hrv) }
-            starts += base.epochStartMs
-            inputs += spec.normalize(raw)
+            val hrv = epochs.getOrNull(i + HRV_CENTRE_OFFSET_EPOCHS)?.takeIf {
+                val offset = it.epochStartMs - base.epochStartMs - HRV_CENTRE_OFFSET_EPOCHS * EPOCH_MS
+                it.hrvAvailable && it.hrv != null && abs(offset) <= HRV_ALIGN_TOLERANCE_MS
+            }
+            DoubleArray(spec.featureOrder.size) { c ->
+                val name = spec.featureOrder[c]
+                when {
+                    name == HRV_PRESENT_FEATURE -> if (hrv != null) 1.0 else 0.0
+                    name in HRV -> if (hrv != null) featureValue(name, base, hrv) else 0.0
+                    else -> featureValue(name, base, base)
+                }
+            }
         }
-        return StageSequence(starts, inputs)
+        return StageSequence(epochs.map { it.epochStartMs }, spec.inputsForNight(raw))
     }
 }

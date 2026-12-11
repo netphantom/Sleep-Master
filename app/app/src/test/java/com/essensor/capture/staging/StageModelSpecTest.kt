@@ -35,10 +35,10 @@ class StageModelSpecTest {
     }
 
     @Test
-    fun realAssetHasThe28KnownFeatures() {
+    fun realAssetHasThe29KnownFeatures() {
         val spec = StageModelSpec.parse(realNormalizationStatsJson(), "real")
 
-        assertEquals(28, spec.featureOrder.size)
+        assertEquals(29, spec.featureOrder.size)
     }
 
     @Test
@@ -62,5 +62,15 @@ class StageModelSpecTest {
         raw[spec.featureOrder.indexOf("subSampleCount")] = 3.0
 
         assertEquals(0.0f, spec.normalize(raw)[spec.featureOrder.indexOf("subSampleCount")], 1e-6f)
+    }
+
+    @Test
+    fun realAssetDeclaresPerNightAndHrvPresence() {
+        val spec = StageModelSpec.parse(realNormalizationStatsJson(), "real")
+        assertEquals(7, spec.perNightColumns.size)
+        assertEquals(setOf("movementIntensityPeak"), spec.log1pColumns)
+        assertEquals(20, spec.perNightMinEpochs)
+        assertEquals("hrvPresent", spec.hrvPresentFeature)
+        assertEquals(20, spec.hrvColumns.size)
     }
 }

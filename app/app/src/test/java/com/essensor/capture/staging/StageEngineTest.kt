@@ -88,8 +88,8 @@ class StageEngineTest {
 
         val written = engine(contiguous(10), stages, FakeClassifier()).recompute(0L, end)
 
-        assertEquals(6, written)
-        assertEquals((0 until 6).map { it * EPOCH_MS }, stages.rows.keys.toList())
+        assertEquals(10, written)
+        assertEquals((0 until 10).map { it * EPOCH_MS }, stages.rows.keys.toList())
         val row = stages.rows.getValue(0L)
         assertEquals(1, row.stage)
         assertEquals(0.6f, row.pLight, 1e-6f)
@@ -104,20 +104,18 @@ class StageEngineTest {
 
         engine(contiguous(10), stages, FakeClassifier()).recompute(0L, end)
 
-        assertTrue("the old row inside the range must go", 7 * EPOCH_MS !in stages.rows)
+        assertEquals("the old row inside the range must go", "test-model", stages.rows.getValue(7 * EPOCH_MS).modelVersion)
         assertEquals("old", stages.rows.getValue(end + 60_000L).modelVersion)
     }
 
     @Test
-    fun sessionWithoutHrvWritesNothing() = runBlocking {
+    fun sessionWithoutHrvIsStaged() = runBlocking {
         val stages = FakeStageDao()
-        val classifier = FakeClassifier()
 
-        val written = engine((0 until 20).map { epoch(it * EPOCH_MS, hrv = false) }, stages, classifier).recompute(0L, 20 * EPOCH_MS)
+        val written = engine((0 until 20).map { epoch(it * EPOCH_MS, hrv = false) }, stages, FakeClassifier()).recompute(0L, 20 * EPOCH_MS)
 
-        assertEquals(0, written)
-        assertTrue(stages.rows.isEmpty())
-        assertEquals(0, classifier.calls.get())
+        assertEquals(20, written)
+        assertEquals(20, stages.rows.size)
     }
 
     @Test
@@ -128,7 +126,7 @@ class StageEngineTest {
 
         (1..4).map { async(Dispatchers.Default) { engine.recompute(0L, end) } }.awaitAll()
 
-        assertEquals(6, stages.rows.size)
+        assertEquals(10, stages.rows.size)
         assertEquals(1, classifier.maxRunning)
     }
 
@@ -161,7 +159,7 @@ class StageEngineTest {
         val written = engine.recomputeResolved { rowsSeenByTick = stages.rows.size; null }
 
         first.await()
-        assertEquals(6, rowsSeenByTick)
+        assertEquals(10, rowsSeenByTick)
         assertEquals(0, written)
     }
 
@@ -179,7 +177,7 @@ class StageEngineTest {
         engine.close()
 
         first.await()
-        assertEquals(6, queued.await())
+        assertEquals(10, queued.await())
         assertTrue(classifier.closed)
     }
 
@@ -219,8 +217,8 @@ class StageEngineTest {
         val upToDate = SleepSession(3, 4 * hour, 5 * hour)
         val staleTail = SleepSession(4, 6 * hour, 7 * hour)
         val noHrv = SleepSession(5, 8 * hour, 9 * hour)
-        // The last 20 minutes have no HRV (a restless wake-up), so the
-        // stages rightly stop there: complete, not to be redone at every start.
+        // The last 20 minutes have no HRV (a restless wake-up): staged too,
+        // so stages that stop where the HRV did are incomplete.
         val quietTailMissing = SleepSession(6, 10 * hour, 11 * hour)
         val features = night(0L) + night(2 * hour) + night(4 * hour) + night(6 * hour) +
             (0 until 130).map { epoch(8 * hour + it * EPOCH_MS, hrv = false) } +
@@ -229,7 +227,7 @@ class StageEngineTest {
         (0 until 120).forEach { stages.rows[2 * hour + it * EPOCH_MS] = row(2 * hour + it * EPOCH_MS, "old") }
         // A recompute stages every epoch up to and including the one at the end.
         (0..120).forEach { stages.rows[4 * hour + it * EPOCH_MS] = row(4 * hour + it * EPOCH_MS) }
-        // Epoch i takes its HRV from row i + 4: the last stageable one is 99.
+        // Stages written when epochs without HRV were left out: up to 99.
         (0..99).forEach { stages.rows[10 * hour + it * EPOCH_MS] = row(10 * hour + it * EPOCH_MS) }
         // Stuck 20 minutes before the end: the closing recompute was lost.
         (0 until 80).forEach { stages.rows[6 * hour + it * EPOCH_MS] = row(6 * hour + it * EPOCH_MS) }
@@ -237,7 +235,7 @@ class StageEngineTest {
 
         val recomputed = engine.backfill(listOf(noRows, oldVersion, upToDate, staleTail, noHrv, quietTailMissing))
 
-        assertEquals(listOf(1L, 2L, 4L), recomputed)
+        assertEquals(listOf(1L, 2L, 4L, 5L, 6L), recomputed)
         assertTrue(stages.rows.values.none { it.modelVersion == "old" })
     }
 

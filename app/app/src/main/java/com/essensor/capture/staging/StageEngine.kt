@@ -52,17 +52,15 @@ class StageEngine(
      * Recomputes the closed sessions whose stages are missing, come from
      * another model version, or stop before the last epoch a recompute would
      * stage now (the final recompute was lost, e.g. the service died first).
-     * Comparing with the last stageable epoch, not with the session's end,
-     * leaves alone a session whose last minutes simply have no HRV. Sessions
-     * without any HRV (recorded before the core computed it) are skipped. Returns the
-     * recomputed ids.
+     * Every epoch is staged, HRV or not; sessions without any epoch features
+     * are skipped. Returns the recomputed ids.
      */
     suspend fun backfill(sessions: List<SleepSession>): List<Long> {
         val recomputed = mutableListOf<Long>()
         for (session in sessions) {
             val endMs = session.endMs ?: continue
             val done = mutex.withLock {
-                if (closed || db.use { sleepEpochFeatureDao().countWithHrv(session.startMs, endMs) } == 0) return@withLock false
+                if (closed || db.use { sleepEpochFeatureDao().getBetween(session.startMs, endMs) }.isEmpty()) return@withLock false
                 val rows = db.use { sleepStageEpochDao().getBetween(session.startMs, endMs) }
                 // Cheap checks first: the sequence is only built for sessions
                 // whose stored stages could already be complete.
