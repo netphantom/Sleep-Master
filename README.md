@@ -137,7 +137,7 @@ features the phone computes.
 |---|---|
 | [`app/`](app) | Android app: Kotlin, Jetpack Compose, Room, LiteRT. |
 | [`core/`](core) | DSP core in C++17 with no external dependencies, plus its GoogleTest suite. |
-| [`ml/`](ml) | Sleep-stage model: feature extraction on the [MESA](https://sleepdata.org/datasets/mesa) dataset, training (TensorFlow), export to LiteRT. |
+| [`ml/`](ml) | Sleep-stage model: feature extraction on the [MESA](https://sleepdata.org/datasets/mesa) dataset (plus the open [PhysioNet/CinC 2018](https://physionet.org/content/challenge-2018/1.0.0/) nights), training (TensorFlow), export to LiteRT. |
 
 ### Inside the app
 
@@ -213,6 +213,16 @@ is included in this repository.
 MESA and NSRR are supported by the National Heart, Lung, and Blood Institute; see the
 [MESA dataset page](https://sleepdata.org/datasets/mesa) for the full funding
 acknowledgement.
+
+The training split also includes the open training nights of the PhysioNet/Computing in
+Cardiology Challenge 2018 (994 polysomnography recordings, Open Data Commons Attribution
+License v1.0). No CinC data is included in this repository either.
+
+- Ghassemi MM, Moody BE, Lehman LH, et al. *You Snooze, You Win: the PhysioNet/Computing in
+  Cardiology Challenge 2018.* Comput Cardiol. 2018;45.
+- Goldberger AL, Amaral LAN, Glass L, et al. *PhysioBank, PhysioToolkit, and PhysioNet:
+  components of a new research resource for complex physiologic signals.* Circulation.
+  2000;101(23):e215–e220.
 
 Background reading that shaped the approach:
 

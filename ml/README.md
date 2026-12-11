@@ -43,6 +43,21 @@ uv run python scripts/smoke_test.py --limit 5     # feature/label sanity check o
 uv run python -m sleepstage.train --output-dir artifacts/$(date +%F)
 ```
 
+The model shipped in the app (seed 20261011) was trained on MESA plus the
+CinC 2018 nights, on each night's sleep period only:
+
+```bash
+uv run python -m sleepstage.cinc --help           # downloads the CinC 2018 training
+                                                  # records one at a time into a resumable cache
+uv run python -m sleepstage.train --output-dir artifacts/cinc-spt20-20261011 --seed 20261011 \
+  --cache-path artifacts/dataset-cache-allepochs.csv \
+  --extra-cache artifacts/cinc-cache.csv --sleep-period-margin 20
+```
+
+CinC nights go to the training split only, so validation and test stay
+MESA subjects. Over three seeds this lifts MESA balanced accuracy from
+0.49 to 0.54 with HRV and from 0.38 to 0.42 without it.
+
 `train` builds the dataset, splits it by subject (60/20/20), fits
 normalization on the train split only, trains the GRU with
 class-balanced sample weights, scores the held-out subjects and writes
