@@ -115,3 +115,12 @@ def test_model_inputs_zeroes_absent_hrv_and_signs_presence():
 def test_fit_normalization_maps_hrv_present_to_plus_minus_one():
     stats = fit_normalization(pd.DataFrame({"hrvPresent": [1.0, 1.0, 1.0]}))
     assert stats["hrvPresent"] == (0.5, 0.5)
+
+
+def test_model_inputs_without_per_night_is_the_global_z_score_only():
+    rows = pd.DataFrame({c: [1.0, 2.0, 3.0, 4.0] for c in EPOCH_FEATURE_COLUMNS}).assign(night="a")
+    rows["hrvPresent"] = 1.0
+    stats = {c: (10.0, 2.0) for c in EPOCH_FEATURE_COLUMNS}
+    stats["hrvPresent"] = (0.5, 0.5)
+    out = model_inputs(rows, stats, "night", per_night_columns=[])
+    assert list(out["heartRateBpmMean"]) == [-4.5, -4.0, -3.5, -3.0]

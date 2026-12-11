@@ -25,6 +25,7 @@ from sleepstage.dataset import (
     EPOCH_FEATURE_COLUMNS,
     HRV_COLUMNS,
     HRV_PRESENT_COLUMN,
+    PER_NIGHT_COLUMNS,
     finish_inputs,
     normalize_per_night,
     apply_normalization,
@@ -296,6 +297,11 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "(extraction over the real dataset costs ~20 minutes, which makes model experiments impractical)",
     )
     parser.add_argument(
+        "--no-per-night",
+        action="store_true",
+        help="skip the per-night median/IQR step: base features get the global z-score only",
+    )
+    parser.add_argument(
         "--hrv-dropout",
         type=float,
         default=0.5,
@@ -377,15 +383,18 @@ class _Prepared:
     train_features: pd.DataFrame
     normalized: pd.DataFrame
     sequences: dict[str, tuple[np.ndarray, np.ndarray, list[int]]]
+    per_night_columns: list[str]
 
 
-def _prepare(everything: pd.DataFrame, seed: int, subject_count: int) -> _Prepared | None:
+def _prepare(
+    everything: pd.DataFrame, seed: int, subject_count: int, per_night_columns: list[str] = PER_NIGHT_COLUMNS
+) -> _Prepared | None:
     splits = split_subjects(sorted(everything["subject_id"].unique().tolist()), train_frac=0.6, val_frac=0.2, seed=seed)
     empty = [name for name, ids in splits.items() if not ids]
     if empty:
         print(f"split(s) {empty} came out empty with {subject_count} subject(s): need at least 4", file=sys.stderr)
         return None
-    per_night = normalize_per_night(everything, "subject_id")
+    per_night = normalize_per_night(everything, "subject_id", per_night_columns)
     train_features = per_night[per_night["subject_id"].isin(splits["train"])][EPOCH_FEATURE_COLUMNS]
     stats = fit_normalization(train_features)
     normalized = everything.copy()
@@ -397,7 +406,7 @@ def _prepare(everything: pd.DataFrame, seed: int, subject_count: int) -> _Prepar
         X, y, order = build_sequences(part, "subject_id", "epoch_index", "label", EPOCH_FEATURE_COLUMNS)
         lengths = [int((part["subject_id"] == s).sum()) for s in order]
         sequences[name] = (X, y, lengths)
-    return _Prepared(splits, stats, train_features, normalized, sequences)
+    return _Prepared(splits, stats, train_features, normalized, sequences, list(per_night_columns))
 
 
 def _train(prepared: _Prepared, args: argparse.Namespace):
@@ -455,6 +464,7 @@ def _export(model, prepared: _Prepared, everything: pd.DataFrame, label_map: dic
     model_version = export_model(
         model, prepared.stats, label_map, output_dir,
         feature_order=EPOCH_FEATURE_COLUMNS, constant_features=constant_features(prepared.train_features),
+        per_night_columns=prepared.per_night_columns,
     )
     model.save(output_dir / "model.keras")
 
@@ -480,6 +490,7 @@ def _export(model, prepared: _Prepared, everything: pd.DataFrame, label_map: dic
         EPOCH_FEATURE_COLUMNS,
         model_version,
         output_dir / "golden.json",
+        prepared.per_night_columns,
     )
     return model_version, parity_error, golden_subject
 
@@ -489,7 +500,8 @@ def main(argv: list[str] | None = None) -> int:
     frame = _load_feature_frame(args)
     if frame is None:
         return 1
-    prepared = _prepare(frame.everything, args.seed, frame.subject_count)
+    per_night_columns = [] if args.no_per_night else PER_NIGHT_COLUMNS
+    prepared = _prepare(frame.everything, args.seed, frame.subject_count, per_night_columns)
     if prepared is None:
         return 1
     model = _train(prepared, args)

@@ -144,12 +144,14 @@ def build_sequences(
     return X, y, subject_order
 
 
-def normalize_per_night(df: pd.DataFrame, subject_col: str) -> pd.DataFrame:
+def normalize_per_night(
+    df: pd.DataFrame, subject_col: str, per_night_columns: list[str] = PER_NIGHT_COLUMNS
+) -> pd.DataFrame:
     """PER_NIGHT_COLUMNS present in [df] as (x - median) / IQR of the
     subject's own night (numpy linear percentiles), after log1p for
     LOG1P_COLUMNS; a constant column becomes 0. Other columns untouched."""
     result = df.copy()
-    columns = [c for c in PER_NIGHT_COLUMNS if c in df.columns]
+    columns = [c for c in per_night_columns if c in df.columns]
     # Positions, not index labels: a concatenated frame repeats its labels.
     subjects = df[subject_col].to_numpy()
     for col in columns:
@@ -178,6 +180,11 @@ def finish_inputs(per_night: pd.DataFrame, stats: dict[str, tuple[float, float]]
     return result
 
 
-def model_inputs(raw: pd.DataFrame, stats: dict[str, tuple[float, float]], subject_col: str) -> pd.DataFrame:
+def model_inputs(
+    raw: pd.DataFrame,
+    stats: dict[str, tuple[float, float]],
+    subject_col: str,
+    per_night_columns: list[str] = PER_NIGHT_COLUMNS,
+) -> pd.DataFrame:
     """The model's input rows from raw feature rows: per night, then global."""
-    return finish_inputs(normalize_per_night(raw, subject_col), stats)
+    return finish_inputs(normalize_per_night(raw, subject_col, per_night_columns), stats)

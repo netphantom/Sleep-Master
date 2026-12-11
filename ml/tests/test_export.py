@@ -117,3 +117,9 @@ def test_constant_features_finds_the_columns_without_variance():
     frame = pd.DataFrame({"a": [1.0, 2.0, 3.0], "b": [6.0, 6.0, 6.0]})
 
     assert constant_features(frame) == ["b"]
+
+
+def test_sidecar_without_per_night_lists_no_columns(tmp_path: Path):
+    export_model(_trained_like_model(), {}, {0: "WAKE"}, tmp_path, feature_order=EPOCH_FEATURE_COLUMNS, per_night_columns=[])
+    sidecar = json.loads((tmp_path / "normalization_stats.json").read_text())
+    assert sidecar["per_night"]["columns"] == []

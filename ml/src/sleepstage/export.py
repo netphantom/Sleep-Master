@@ -83,6 +83,7 @@ def export_model(
     output_dir: Path,
     feature_order: list[str],
     constant_features: list[str] = (),
+    per_night_columns: list[str] = PER_NIGHT_COLUMNS,
 ) -> str:
     """Writes model_step.tflite, normalization_stats.json, label_map.json and
     model_version.txt; returns the model version (first 12 hex digits of the
@@ -111,8 +112,8 @@ def export_model(
                 # first for the listed ones); a night shorter than
                 # min_epochs is not staged.
                 "per_night": {
-                    "columns": PER_NIGHT_COLUMNS,
-                    "log1p": LOG1P_COLUMNS,
+                    "columns": list(per_night_columns),
+                    "log1p": [c for c in LOG1P_COLUMNS if c in per_night_columns],
                     "min_epochs": PER_NIGHT_MIN_EPOCHS,
                 },
                 # 0/1, fed as is; where 0 every hrv_columns input is 0.
@@ -159,6 +160,7 @@ def write_golden(
     feature_order: list[str],
     model_version: str,
     output_path: Path,
+    per_night_columns: list[str] = PER_NIGHT_COLUMNS,
 ) -> None:
     """Fixture for the on-device parity test: raw (not normalized) inputs in
     feature_order, and the trained model's probabilities on them from a zero
@@ -167,7 +169,9 @@ def write_golden(
     del tflite_path
     raw = np.asarray(raw_rows, np.float64)
     frame = pd.DataFrame(raw, columns=list(feature_order)).assign(_night=0)
-    normalized = model_inputs(frame, normalization_stats, "_night")[list(feature_order)].to_numpy(np.float32)
+    normalized = model_inputs(frame, normalization_stats, "_night", per_night_columns)[list(feature_order)].to_numpy(
+        np.float32
+    )
     probabilities = model(normalized[None], training=False).numpy()[0]
     output_path.write_text(
         json.dumps(
