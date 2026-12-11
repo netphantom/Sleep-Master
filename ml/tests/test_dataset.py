@@ -87,6 +87,13 @@ def test_normalize_per_night_log1p_movement():
     assert list(out["movementIntensityPeak"]) == pytest.approx(list((logged - med) / (q3 - q1)))
 
 
+def test_normalize_per_night_log1p_clamps_negative_movement_at_zero_like_the_phone():
+    out = normalize_per_night(_night("a", [60.0] * 5, [-3.0, 0.0, 1.0, 3.0, 7.0]), "subject_id")
+    same = normalize_per_night(_night("a", [60.0] * 5, [0.0, 0.0, 1.0, 3.0, 7.0]), "subject_id")
+    assert np.isfinite(out["movementIntensityPeak"]).all()
+    assert list(out["movementIntensityPeak"]) == pytest.approx(list(same["movementIntensityPeak"]))
+
+
 def test_normalize_per_night_constant_column_gives_zeros():
     out = normalize_per_night(_night("a", [60.0] * 5), "subject_id")
     assert list(out["respRateReliableFraction"]) == [0.0] * 5

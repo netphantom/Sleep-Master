@@ -3,7 +3,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from sleepstage.cinc import emg_movement_flags, epoch_labels, read_record
+from sleepstage.cinc import emg_movement_flags, epoch_labels, longest_labelled_run, pending_jobs, read_record
 
 FS = 200
 EPOCH = 30 * FS
@@ -55,3 +55,16 @@ def test_emg_movement_flags_mark_epochs_far_above_the_nights_level():
     flags = emg_movement_flags(emg, FS)
     assert len(flags) == 20
     assert flags[5] and sum(flags) == 1
+
+
+def test_longest_labelled_run_keeps_undefined_epochs_from_joining_two_parts():
+    labels = epoch_labels(["wake", "undefined", "nonrem2", "nonrem2", "rem", "undefined", "wake"])
+    assert longest_labelled_run(labels) == {2: 1, 3: 1, 4: 3}
+    assert longest_labelled_run({}) == {}
+
+
+def test_a_records_noise_seed_does_not_depend_on_what_was_already_done():
+    names = ["tr-a", "tr-b", "tr-c"]
+    fresh = pending_jobs(names, set(), Path("d"), None, 100)
+    resumed = pending_jobs(names, {"cinc-tr-a"}, Path("d"), None, 100)
+    assert [(n, s) for n, _, _, s in resumed] == [(n, s) for n, _, _, s in fresh[1:]]

@@ -157,7 +157,8 @@ def normalize_per_night(
     for col in columns:
         values = df[col].to_numpy(dtype=float)
         if col in LOG1P_COLUMNS:
-            values = np.log1p(values)
+            # Clamped like the phone: both sides then agree on any input.
+            values = np.log1p(np.maximum(values, 0.0))
         out = np.zeros(len(values))
         for subject in pd.unique(subjects):
             at = subjects == subject

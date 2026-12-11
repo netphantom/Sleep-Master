@@ -79,6 +79,23 @@ def epoch_labels(stages: list[str]) -> dict[int, int]:
     return {i: int(STAGE_TO_CLASS[s]) for i, s in enumerate(stages) if s in STAGE_TO_CLASS}
 
 
+def longest_labelled_run(labels: dict[int, int]) -> dict[int, int]:
+    """The longest run of consecutive labelled epochs: training reads a
+    night's rows as contiguous, so undefined epochs inside the night must not
+    silently join the parts around them."""
+    best_start = best_len = start = length = 0
+    previous = None
+    for i in sorted(labels):
+        if previous is not None and i == previous + 1:
+            length += 1
+        else:
+            start, length = i, 1
+        if length > best_len:
+            best_start, best_len = start, length
+        previous = i
+    return {i: labels[i] for i in range(best_start, best_start + best_len)}
+
+
 def emg_movement_flags(emg: np.ndarray, fs: float) -> list[bool]:
     """One "the body moved" flag per epoch, from chin-EMG bursts."""
     n = len(emg) // int(fs * EPOCH_SECONDS)
@@ -96,7 +113,7 @@ def build_cinc_frame(record_dir: Path, noise_profile: NoiseProfile | None, seed:
         night.ecg, night.fs, night.resp, night.fs, EPOCH_SECONDS, noise_profile,
         np.random.default_rng(seed), emg_movement_flags(night.emg, night.fs),
     )
-    labels = epoch_labels(night.stages)
+    labels = longest_labelled_run(epoch_labels(night.stages))
     labelled = pd.DataFrame({"epoch_index": list(labels), "label": list(labels.values())})
     merged = centred_with_presence(features).merge(labelled, on="epoch_index", how="inner")
     merged.insert(0, "subject_id", f"cinc-{Path(record_dir).name}")
@@ -133,6 +150,12 @@ def _record_names() -> list[str]:
         return [line.strip().rstrip("/") for line in response.read().decode().split("\n") if line.strip()]
 
 
+def pending_jobs(names: list[str], done: set[str], data_dir: Path, noise_profile, seed: int) -> list[tuple]:
+    """The records still to process; a record's noise seed is its place in
+    RECORDS, so a resumed download gives the cache a fresh one would."""
+    return [(n, data_dir, noise_profile, seed + i) for i, n in enumerate(names) if f"cinc-{n}" not in done]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, required=True)
@@ -144,11 +167,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     done = set(pd.read_csv(args.out, usecols=["subject_id"])["subject_id"]) if args.out.exists() else set()
-    names = [n for n in _record_names()[: args.count] if f"cinc-{n}" not in done]
     from sleepstage.train import DEFAULT_FIXTURES_DIR
 
     noise_profile = calibrate_from_fixtures(args.fixtures_dir or DEFAULT_FIXTURES_DIR)
-    jobs = [(n, args.data_dir, noise_profile, args.seed + i) for i, n in enumerate(names)]
+    jobs = pending_jobs(_record_names()[: args.count], done, args.data_dir, noise_profile, args.seed)
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         for future in as_completed([pool.submit(_process, job) for job in jobs]):
             name, frame, error = future.result()

@@ -115,7 +115,8 @@ def drop_hrv_runs(
         target = int(round(rate * present.sum()))
         if target == 0:
             continue
-        if n <= lo:
+        if n <= lo or target >= present.sum():
+            # Random runs need not cover every epoch: at rate 1.0 drop them all.
             removed = present
         else:
             removed = np.zeros(n, dtype=bool)
@@ -132,6 +133,10 @@ def drop_hrv_runs(
         for column in hrv_idx:
             out[night, :n][removed, column] = 0.0
     return out
+
+
+# A test night cut to its sleep period is scored as a night of its own.
+SLEEP_PERIOD_SUFFIX = "#sleep-period"
 
 
 def trim_to_sleep_period(frame: pd.DataFrame, margin_epochs: int) -> pd.DataFrame:
@@ -323,7 +328,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--sleep-period-margin",
         type=int,
         default=None,
-        help="train and test on each night's sleep period only, with this many epochs of margin (default: whole night)",
+        help="train on each night's sleep period only, with this many epochs of margin (default: whole night); "
+        "the test split is scored on whole nights, comparable with the acceptance bars, and on sleep periods too",
     )
     parser.add_argument(
         "--no-per-night",
@@ -421,14 +427,28 @@ def _prepare(
     subject_count: int,
     per_night_columns: list[str] = PER_NIGHT_COLUMNS,
     extra: pd.DataFrame | None = None,
+    sleep_period_margin: int | None = None,
 ) -> _Prepared | None:
     """extra: nights from other datasets, added to the training split only,
-    so validation and test stay the same subjects with or without them."""
+    so validation and test stay the same subjects with or without them.
+    sleep_period_margin: train and validation nights cut to their sleep
+    period; the test nights stay whole ("test") and are also cut, as their
+    own nights, into a "test_sleep_period" split."""
     splits = split_subjects(sorted(everything["subject_id"].unique().tolist()), train_frac=0.6, val_frac=0.2, seed=seed)
     empty = [name for name, ids in splits.items() if not ids]
     if empty:
         print(f"split(s) {empty} came out empty with {subject_count} subject(s): need at least 4", file=sys.stderr)
         return None
+    if sleep_period_margin is not None:
+        in_test = everything["subject_id"].isin(splits["test"])
+        test_rows = everything[in_test]
+        test_cut = trim_to_sleep_period(test_rows, sleep_period_margin)
+        test_cut = test_cut.assign(subject_id=test_cut["subject_id"] + SLEEP_PERIOD_SUFFIX)
+        if len(test_cut):
+            splits["test_sleep_period"] = list(dict.fromkeys(test_cut["subject_id"]))
+        everything = pd.concat(
+            [trim_to_sleep_period(everything[~in_test], sleep_period_margin), test_rows, test_cut], ignore_index=True
+        )
     if extra is not None and len(extra):
         splits["train"] = splits["train"] + list(dict.fromkeys(extra["subject_id"]))
         everything = pd.concat([everything, extra[everything.columns]], ignore_index=True)
@@ -482,8 +502,8 @@ def _without_hrv(X: np.ndarray, lengths: list[int]) -> np.ndarray:
     return out
 
 
-def _evaluate_on_test(model, prepared: _Prepared, hrv: bool = True):
-    X_test, y_test, test_lengths = prepared.sequences["test"]
+def _evaluate_on_test(model, prepared: _Prepared, hrv: bool = True, split: str = "test"):
+    X_test, y_test, test_lengths = prepared.sequences[split]
     if not hrv:
         X_test = _without_hrv(X_test, test_lengths)
     predictions = np.argmax(model.predict(X_test, verbose=0), axis=-1)
@@ -538,8 +558,6 @@ def main(argv: list[str] | None = None) -> int:
     frame = _load_feature_frame(args)
     if frame is None:
         return 1
-    if args.sleep_period_margin is not None:
-        frame.everything = trim_to_sleep_period(frame.everything, args.sleep_period_margin)
     per_night_columns = [] if args.no_per_night else PER_NIGHT_COLUMNS
     extra = None
     if args.extra_cache:
@@ -547,14 +565,33 @@ def main(argv: list[str] | None = None) -> int:
         if args.sleep_period_margin is not None:
             extra = trim_to_sleep_period(extra, args.sleep_period_margin)
         print(f"extra training nights: {extra['subject_id'].nunique()} ({len(extra)} epochs)")
-    prepared = _prepare(frame.everything, args.seed, frame.subject_count, per_night_columns, extra)
+    prepared = _prepare(
+        frame.everything, args.seed, frame.subject_count, per_night_columns, extra, args.sleep_period_margin
+    )
     if prepared is None:
         return 1
     model = _train(prepared, args)
+    label_map = {int(member): member.name for member in SleepClass}
     report = _evaluate_on_test(model, prepared)
     report_without_hrv = _evaluate_on_test(model, prepared, hrv=False)
+    sleep_period = None
+    if "test_sleep_period" in prepared.sequences:
+        sleep_period = {
+            "margin_epochs": args.sleep_period_margin,
+            **{
+                key: {
+                    "accuracy": r.accuracy,
+                    "balanced_accuracy": r.balanced_accuracy,
+                    "cohens_kappa": r.cohens_kappa,
+                    "per_class_f1": {label_map[k]: v for k, v in r.per_class_f1.items()},
+                }
+                for key, r in (
+                    ("real_hrv", _evaluate_on_test(model, prepared, split="test_sleep_period")),
+                    ("without_hrv", _evaluate_on_test(model, prepared, hrv=False, split="test_sleep_period")),
+                )
+            },
+        }
 
-    label_map = {int(member): member.name for member in SleepClass}
     model_version, parity_error, golden_subject = _export(model, prepared, frame.everything, label_map, args.output_dir)
     test_lengths = prepared.sequences["test"][2]
     (args.output_dir / "report.json").write_text(
@@ -584,6 +621,7 @@ def main(argv: list[str] | None = None) -> int:
                     "cohens_kappa": report_without_hrv.cohens_kappa,
                     "per_class_f1": {label_map[k]: v for k, v in report_without_hrv.per_class_f1.items()},
                 },
+                "test_sleep_period": sleep_period,
             },
             indent=2,
         )
@@ -595,6 +633,12 @@ def main(argv: list[str] | None = None) -> int:
             f"kappa {r.cohens_kappa:.3f}  (literature reference: kappa 0.4-0.6)"
         )
         print("per-class F1: " + "  ".join(f"{label_map[k]}={v:.3f}" for k, v in r.per_class_f1.items()))
+    if sleep_period is not None:
+        print(
+            "== test nights cut to the sleep period: balanced accuracy "
+            f"real HRV {sleep_period['real_hrv']['balanced_accuracy']:.3f}, "
+            f"HRV absent {sleep_period['without_hrv']['balanced_accuracy']:.3f}"
+        )
     print(f"confusion matrix (rows = true {[m.name for m in SleepClass]}):\n{report.confusion_matrix}")
     print(f"model {model_version}, step/sequence parity on {golden_subject}: max |diff| {parity_error:.2e}")
     if parity_error > STEP_PARITY_TOLERANCE:

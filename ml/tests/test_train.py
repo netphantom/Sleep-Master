@@ -349,6 +349,54 @@ def test_drop_hrv_runs_leaves_padding_and_absent_epochs_alone():
     assert (dropped[0, 50:] == 0.0).all()
 
 
+def test_drop_hrv_runs_at_rate_one_drops_every_epoch_with_hrv():
+    X = np.ones((2, 600, 3), dtype=np.float32)
+    for seed in range(5):
+        dropped = drop_hrv_runs(X, [600, 600], 0, [1, 2], rate=1.0, rng=np.random.default_rng(seed))
+        assert (dropped[:, :, 0] == -1.0).all()
+
+
+def test_sleep_period_margin_trims_training_but_scores_test_nights_whole_and_cut():
+    import pandas as pd
+    from sleepstage.dataset import EPOCH_FEATURE_COLUMNS
+    from sleepstage.train import SLEEP_PERIOD_SUFFIX, _prepare
+
+    rng = np.random.default_rng(0)
+    labels = [0] * 40 + [1] * 20 + [0] * 40
+
+    def night(subject: str) -> pd.DataFrame:
+        frame = pd.DataFrame(rng.normal(size=(100, len(EPOCH_FEATURE_COLUMNS))), columns=EPOCH_FEATURE_COLUMNS)
+        frame["hrvPresent"] = 1.0
+        return frame.assign(subject_id=subject, epoch_index=range(100), label=labels)
+
+    everything = pd.concat([night(f"mesa-{i}") for i in range(10)], ignore_index=True)
+    whole = _prepare(everything, 7, 10)
+    cut = _prepare(everything, 7, 10, sleep_period_margin=5)
+    for name in ("train", "val", "test"):
+        assert cut.splits[name] == whole.splits[name]
+    assert cut.sequences["train"][2] == [30] * len(cut.splits["train"])
+    assert cut.sequences["val"][2] == [30] * len(cut.splits["val"])
+    assert cut.sequences["test"][2] == [100] * len(cut.splits["test"])
+    assert cut.splits["test_sleep_period"] == [s + SLEEP_PERIOD_SUFFIX for s in cut.splits["test"]]
+    assert cut.sequences["test_sleep_period"][2] == [30] * len(cut.splits["test"])
+
+
+def test_sleep_period_margin_skips_the_cut_test_split_when_no_test_night_has_sleep():
+    import pandas as pd
+    from sleepstage.dataset import EPOCH_FEATURE_COLUMNS
+    from sleepstage.train import _prepare
+
+    rng = np.random.default_rng(0)
+    frame = pd.DataFrame(rng.normal(size=(10 * 50, len(EPOCH_FEATURE_COLUMNS))), columns=EPOCH_FEATURE_COLUMNS)
+    frame["hrvPresent"] = 1.0
+    frame = frame.assign(subject_id=[f"mesa-{i // 50}" for i in range(500)], epoch_index=[i % 50 for i in range(500)], label=1)
+    test = _prepare(frame, 7, 10).splits["test"]
+    frame.loc[frame["subject_id"].isin(test), "label"] = 0
+    prepared = _prepare(frame, 7, 10, sleep_period_margin=5)
+    assert "test_sleep_period" not in prepared.splits
+    assert prepared.sequences["test"][2] == [50] * len(prepared.splits["test"])
+
+
 def test_trim_to_sleep_period_keeps_the_margin_around_first_and_last_sleep():
     import pandas as pd
     from sleepstage.train import trim_to_sleep_period
