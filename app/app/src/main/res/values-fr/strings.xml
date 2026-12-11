@@ -102,6 +102,8 @@
     <string name="notes_item_exercise">Exercice</string>
     <string name="notes_item_screen_time">Écrans avant le coucher</string>
     <string name="notes_item_stress">Stress</string>
+    <string name="notes_item_melatonin">Mélatonine</string>
+    <string name="notes_item_pets">Animaux sur le lit</string>
 
     <string name="history_mode_calendar">Calendrier</string>
     <string name="history_mode_trends">Notes et tendances</string>

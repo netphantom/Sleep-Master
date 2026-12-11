@@ -37,6 +37,8 @@ fun labelRes(item: ChecklistItem): Int = when (item) {
     ChecklistItem.EXERCISE -> R.string.notes_item_exercise
     ChecklistItem.SCREEN_TIME -> R.string.notes_item_screen_time
     ChecklistItem.STRESS -> R.string.notes_item_stress
+    ChecklistItem.MELATONIN -> R.string.notes_item_melatonin
+    ChecklistItem.PETS -> R.string.notes_item_pets
 }
 
 /**

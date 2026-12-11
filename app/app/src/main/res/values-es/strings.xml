@@ -102,6 +102,8 @@
     <string name="notes_item_exercise">Ejercicio</string>
     <string name="notes_item_screen_time">Pantallas antes de dormir</string>
     <string name="notes_item_stress">Estrés</string>
+    <string name="notes_item_melatonin">Melatonina</string>
+    <string name="notes_item_pets">Mascotas en la cama</string>
 
     <string name="history_mode_calendar">Calendario</string>
     <string name="history_mode_trends">Notas y tendencias</string>

@@ -46,4 +46,21 @@ class SleepStageMigrationTest {
         assertEquals(0, stages.getInt(0))
         stages.close()
     }
+
+    @Test
+    fun migrate6To7KeepsNotesAndAddsMelatoninAndPetsUnset() {
+        helper.createDatabase(TEST_DB, 6).apply {
+            execSQL("INSERT INTO pre_sleep_notes (epochDay, caffeine, alcohol, exercise, screenTime, stress) VALUES (20000, 1, 0, 0, 0, 0)")
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(TEST_DB, 7, true, MIGRATION_6_7)
+
+        val note = migrated.query("SELECT caffeine, melatonin, pets FROM pre_sleep_notes WHERE epochDay = 20000")
+        assertTrue("the note must survive the migration", note.moveToFirst())
+        assertEquals(1, note.getInt(0))
+        assertEquals(0, note.getInt(1))
+        assertEquals(0, note.getInt(2))
+        note.close()
+    }
 }

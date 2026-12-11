@@ -21,9 +21,13 @@ data class PreSleepNote(
     val exercise: Boolean = false,
     val screenTime: Boolean = false,
     val stress: Boolean = false,
+    val melatonin: Boolean = false,
+    // Pets slept on the bed: also changes how that night's stages are read
+    // (staging/PetsWakeFilter), so toggling it restages the night.
+    val pets: Boolean = false,
 )
 
-enum class ChecklistItem { CAFFEINE, ALCOHOL, EXERCISE, SCREEN_TIME, STRESS }
+enum class ChecklistItem { CAFFEINE, ALCOHOL, EXERCISE, SCREEN_TIME, STRESS, MELATONIN, PETS }
 
 fun PreSleepNote.isSet(item: ChecklistItem): Boolean = when (item) {
     ChecklistItem.CAFFEINE -> caffeine
@@ -31,13 +35,17 @@ fun PreSleepNote.isSet(item: ChecklistItem): Boolean = when (item) {
     ChecklistItem.EXERCISE -> exercise
     ChecklistItem.SCREEN_TIME -> screenTime
     ChecklistItem.STRESS -> stress
+    ChecklistItem.MELATONIN -> melatonin
+    ChecklistItem.PETS -> pets
 }
 
-/** Flips exactly the field for [item], leaving the other four untouched. */
+/** Flips exactly the field for [item], leaving the others untouched. */
 fun PreSleepNote.toggled(item: ChecklistItem): PreSleepNote = when (item) {
     ChecklistItem.CAFFEINE -> copy(caffeine = !caffeine)
     ChecklistItem.ALCOHOL -> copy(alcohol = !alcohol)
     ChecklistItem.EXERCISE -> copy(exercise = !exercise)
     ChecklistItem.SCREEN_TIME -> copy(screenTime = !screenTime)
     ChecklistItem.STRESS -> copy(stress = !stress)
+    ChecklistItem.MELATONIN -> copy(melatonin = !melatonin)
+    ChecklistItem.PETS -> copy(pets = !pets)
 }

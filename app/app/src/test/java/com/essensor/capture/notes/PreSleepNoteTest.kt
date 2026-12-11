@@ -48,4 +48,25 @@ class PreSleepNoteTest {
         assertFalse(note.isSet(ChecklistItem.SCREEN_TIME))
         assertTrue(note.isSet(ChecklistItem.STRESS))
     }
+
+    @Test
+    fun `toggled MELATONIN flips only melatonin`() {
+        val toggled = PreSleepNote(epochDay = 100L).toggled(ChecklistItem.MELATONIN)
+        assertTrue(toggled.melatonin)
+        assertEquals(PreSleepNote(epochDay = 100L, melatonin = true), toggled)
+    }
+
+    @Test
+    fun `toggled PETS flips only pets`() {
+        val toggled = PreSleepNote(epochDay = 100L).toggled(ChecklistItem.PETS)
+        assertTrue(toggled.pets)
+        assertEquals(PreSleepNote(epochDay = 100L, pets = true), toggled)
+    }
+
+    @Test
+    fun `isSet reads melatonin and pets`() {
+        val note = PreSleepNote(epochDay = 100L, melatonin = true, pets = false)
+        assertTrue(note.isSet(ChecklistItem.MELATONIN))
+        assertFalse(note.isSet(ChecklistItem.PETS))
+    }
 }

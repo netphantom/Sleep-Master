@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import com.essensor.capture.notes.PreSleepNote
 import com.essensor.capture.notes.PreSleepNoteDao
 
-@Database(entities = [SleepReading::class, SleepSession::class, PreSleepNote::class, SleepEpochFeature::class, SleepStageEpoch::class], version = 6, exportSchema = true)
+@Database(entities = [SleepReading::class, SleepSession::class, PreSleepNote::class, SleepEpochFeature::class, SleepStageEpoch::class], version = 7, exportSchema = true)
 abstract class SleepDatabase : RoomDatabase(), SleepDaos {
     abstract override fun sleepReadingDao(): SleepReadingDao
     abstract override fun sleepSessionDao(): SleepSessionDao

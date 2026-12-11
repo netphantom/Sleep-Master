@@ -102,6 +102,8 @@
     <string name="notes_item_exercise">Sport</string>
     <string name="notes_item_screen_time">Bildschirmzeit vor dem Schlafen</string>
     <string name="notes_item_stress">Stress</string>
+    <string name="notes_item_melatonin">Melatonin</string>
+    <string name="notes_item_pets">Haustiere im Bett</string>
 
     <string name="history_mode_calendar">Kalender</string>
     <string name="history_mode_trends">Notizen &amp; Trends</string>

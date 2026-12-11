@@ -19,6 +19,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.WineBar
 import androidx.compose.material3.Icon
@@ -94,6 +96,8 @@ fun noteIcon(item: ChecklistItem): ImageVector = when (item) {
     ChecklistItem.EXERCISE -> Icons.Filled.FitnessCenter
     ChecklistItem.SCREEN_TIME -> Icons.Filled.PhoneAndroid
     ChecklistItem.STRESS -> Icons.Filled.Psychology
+    ChecklistItem.MELATONIN -> Icons.Filled.Medication
+    ChecklistItem.PETS -> Icons.Filled.Pets
 }
 
 /**

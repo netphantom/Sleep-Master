@@ -73,5 +73,13 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Additive: two new notes, unset on every night already noted.
+        db.execSQL("ALTER TABLE `pre_sleep_notes` ADD COLUMN `melatonin` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `pre_sleep_notes` ADD COLUMN `pets` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 /** Every migration, in order, for the database builder. */
-val ALL_MIGRATIONS: List<Migration> = listOf(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+val ALL_MIGRATIONS: List<Migration> = listOf(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
