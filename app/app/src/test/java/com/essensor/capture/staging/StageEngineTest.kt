@@ -26,6 +26,8 @@ internal class FakeFeatureDao(private val rows: List<SleepEpochFeature>) : Sleep
         rows.filter { it.epochStartMs in startMs..endMs }.sortedBy { it.epochStartMs }
     override suspend fun countWithHrv(startMs: Long, endMs: Long) =
         rows.count { it.hrvAvailable && it.epochStartMs in startMs..endMs }
+    override suspend fun countBetween(startMs: Long, endMs: Long) =
+        rows.count { it.epochStartMs in startMs..endMs }
 }
 
 internal class FakeStageDao : SleepStageEpochDao {
@@ -237,6 +239,22 @@ class StageEngineTest {
 
         assertEquals(listOf(1L, 2L, 4L, 5L, 6L), recomputed)
         assertTrue(stages.rows.values.none { it.modelVersion == "old" })
+    }
+
+    @Test
+    fun aSessionTooShortToStageLosesItsOldStagesOnce() = runBlocking {
+        // perNightSpec stages nothing below 20 epochs: an old model's rows
+        // must go, and the session is then current, not recomputed forever.
+        val stages = FakeStageDao()
+        (0 until 10).forEach { stages.rows[it * EPOCH_MS] = row(it * EPOCH_MS, "old") }
+        val classifier = FakeClassifier()
+        val engine = StageEngine(FakeSleepDb(FakeDaos(features = FakeFeatureDao(contiguous(10)), stages = stages)), perNightSpec()) { classifier }
+        val session = SleepSession(1, 0L, 9 * EPOCH_MS)
+
+        assertEquals(listOf(1L), engine.backfill(listOf(session)))
+        assertTrue(stages.rows.isEmpty())
+        assertEquals(emptyList<Long>(), engine.backfill(listOf(session)))
+        assertEquals(0, classifier.calls.get())
     }
 
     private fun petsEngine(features: List<SleepEpochFeature>, stages: FakeStageDao, classifier: StageClassifier, pets: () -> Boolean) =

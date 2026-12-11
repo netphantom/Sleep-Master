@@ -32,6 +32,8 @@ BASELINE_EPOCHS = 6
 MAX_HR_DELTA_BPM = 3.0
 MAX_RR_DELTA = 1.0
 MIN_RR_RELIABLE = 0.5
+MIN_HR_RELIABLE = 0.5
+MAX_JOIN_GAP_MS = 4 * EPOCH_MS
 KEEP_WAKE_RUN_EPOCHS = 10
 
 
@@ -81,6 +83,10 @@ def inputs_from_sidecar(frame: pd.DataFrame, sidecar: dict) -> np.ndarray:
     return inputs
 
 
+def reliable(f) -> bool:
+    return f.heartRateReliableFraction >= MIN_HR_RELIABLE and f.respRateReliableFraction >= MIN_RR_RELIABLE
+
+
 def pets_filter(stages: list[int], probs: np.ndarray, starts: list[int], rows: pd.DataFrame) -> list[int]:
     by_start = {int(r.epochStartMs): r for r in rows.itertuples()}
     out = list(stages)
@@ -90,17 +96,18 @@ def pets_filter(stages: list[int], probs: np.ndarray, starts: list[int], rows: p
             i += 1
             continue
         j = i
-        while j + 1 < len(stages) and stages[j + 1] == 0 and starts[j + 1] - starts[j] == EPOCH_MS:
+        while j + 1 < len(stages) and stages[j + 1] == 0 and starts[j + 1] - starts[j] <= MAX_JOIN_GAP_MS:
             j += 1
-        if j - i + 1 < KEEP_WAKE_RUN_EPOCHS:
-            before = [by_start[s] for s in (starts[i] - k * EPOCH_MS for k in range(1, BASELINE_EPOCHS + 1)) if s in by_start]
+        if (starts[j] - starts[i]) // EPOCH_MS + 1 < KEEP_WAKE_RUN_EPOCHS:
+            before = [by_start[s] for s in (starts[i] - k * EPOCH_MS for k in range(1, BASELINE_EPOCHS + 1))
+                      if s in by_start and reliable(by_start[s])]
             if before:
                 hr0 = np.mean([b.heartRateBpmMean for b in before])
                 rr0 = np.mean([b.respRateBpmMean for b in before])
                 for k in range(i, j + 1):
                     f = by_start.get(starts[k])
                     if (f is not None and f.movementIntensityPeak >= MOVING_PEAK
-                            and f.respRateReliableFraction >= MIN_RR_RELIABLE
+                            and reliable(f)
                             and abs(f.heartRateBpmMean - hr0) <= MAX_HR_DELTA_BPM
                             and abs(f.respRateBpmMean - rr0) <= MAX_RR_DELTA):
                         out[k] = 1 + int(np.argmax(probs[k][1:]))

@@ -22,6 +22,7 @@ internal class CapturingFeatureDao : SleepEpochFeatureDao {
     override suspend fun insert(feature: SleepEpochFeature) { rows += feature }
     override suspend fun getBetween(startMs: Long, endMs: Long): List<SleepEpochFeature> = error("not used")
     override suspend fun countWithHrv(startMs: Long, endMs: Long): Int = error("not used")
+    override suspend fun countBetween(startMs: Long, endMs: Long): Int = error("not used")
 }
 
 internal fun liveReading(bpm: Double = 58.0) = CoreReading(bpm, true, 13.0, true, false, 40.0, 0.0, 0.2, 0L)

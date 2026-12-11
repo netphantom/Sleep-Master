@@ -14,8 +14,11 @@ class PetsWakeFilterTest {
     private fun night(vararg tail: SleepEpochFeature): Map<Long, SleepEpochFeature> =
         ((0 until 12).map { feature(it) } + tail).associateBy { it.epochStartMs }
 
-    private fun feature(index: Int, hr: Double = 60.0, rr: Double = 14.0, movement: Double = 0.5, rrReliable: Double = 1.0) =
-        epoch(index * EPOCH_MS, hr = hr).copy(respRateBpmMean = rr, movementIntensityPeak = movement, respRateReliableFraction = rrReliable)
+    private fun feature(
+        index: Int, hr: Double = 60.0, rr: Double = 14.0, movement: Double = 0.5, rrReliable: Double = 1.0, hrReliable: Double = 1.0,
+    ) = epoch(index * EPOCH_MS, hr = hr).copy(
+        respRateBpmMean = rr, movementIntensityPeak = movement, respRateReliableFraction = rrReliable, heartRateReliableFraction = hrReliable,
+    )
 
     /** pDeep is the best sleep stage, so a downgraded wake becomes DEEP. */
     private fun stage(index: Int, stage: Int) =
@@ -60,6 +63,41 @@ class PetsWakeFilterTest {
     @Test
     fun `low RR reliability stays wake`() {
         val features = night(feature(12, movement = 5.0, rrReliable = 0.2))
+        assertEquals(wake, PetsWakeFilter.apply(stagesWithWakeAt(12..12), features)[12].stage)
+    }
+
+    @Test
+    fun `wake run split by a missing epoch still counts as one`() {
+        // 11 epochs of wake with no row at 17: two short pieces, one awakening.
+        val features = night(*(12..22).filter { it != 17 }.map { feature(it, movement = 5.0) }.toTypedArray())
+        val stages = stagesWithWakeAt(12..22).filter { it.epochStartMs != 17 * EPOCH_MS }
+        val out = PetsWakeFilter.apply(stages, features)
+        assertEquals(List(10) { wake }, out.filter { it.epochStartMs in 12 * EPOCH_MS..22 * EPOCH_MS }.map { it.stage })
+    }
+
+    @Test
+    fun `a long hole ends a wake run`() {
+        // 5 wake epochs, a 10-minute disconnection, 5 more: two short runs.
+        val first = (12..16).map { feature(it, movement = 5.0) }
+        val second = (37..41).map { feature(it, movement = 5.0) }
+        val features = night(*((6..11).map { feature(it + 25) } + first + second).toTypedArray())
+        val stages = (0..16).map { stage(it, if (it >= 12) wake else 1) } +
+            (31..41).map { stage(it, if (it >= 37) wake else 1) }
+        assertEquals(List(10) { deep }, PetsWakeFilter.apply(stages, features).filter { it.pWake == 0.5f && it.epochStartMs >= 12 * EPOCH_MS && (it.epochStartMs <= 16 * EPOCH_MS || it.epochStartMs >= 37 * EPOCH_MS) }.map { it.stage })
+    }
+
+    @Test
+    fun `low HR reliability stays wake`() {
+        val features = night(feature(12, movement = 5.0, hrReliable = 0.2))
+        assertEquals(wake, PetsWakeFilter.apply(stagesWithWakeAt(12..12), features)[12].stage)
+    }
+
+    @Test
+    fun `unreliable epochs make no baseline`() {
+        val unreliable = (6 until 12).map { feature(it, hr = 60.0, hrReliable = 0.2) }
+        val features = ((0 until 6).map { feature(it, hr = 80.0) } + unreliable + feature(12, movement = 5.0))
+            .associateBy { it.epochStartMs }
+        // The reliable epochs are 7-12 before the run: outside the baseline window.
         assertEquals(wake, PetsWakeFilter.apply(stagesWithWakeAt(12..12), features)[12].stage)
     }
 

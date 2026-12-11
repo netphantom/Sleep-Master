@@ -86,6 +86,18 @@ class StageSequenceBuilderTest {
     }
 
     @Test
+    fun rowsAfterTheEndStayOutOfThePerNightStatistics() {
+        // As in training: the night's median/IQR come from its own epochs;
+        // the rows after the end only lend their HRV.
+        val hr = listOf(50.0, 55.0, 60.0, 65.0, 70.0)
+        val epochs = (0 until 20).map { epoch(it * EPOCH_MS, hr = hr[it % 5]) } +
+            (20 until 25).map { epoch(it * EPOCH_MS, hr = 1000.0) }
+        val sequence = StageSequenceBuilder.build(epochs, perNightSpec(), endMs = 19 * EPOCH_MS)
+        assertEquals(20, sequence.epochStartMs.size)
+        assertEquals(listOf(-1f, -0.5f, 0f, 0.5f, 1f), sequence.inputs.take(5).map { it[column("heartRateBpmMean")] })
+    }
+
+    @Test
     fun constantColumnGivesZeros() {
         val inputs = StageSequenceBuilder.build(contiguous(20), perNightSpec()).inputs
         assertEquals(List(20) { 0f }, inputs.map { it[column("respRateReliableFraction")] })

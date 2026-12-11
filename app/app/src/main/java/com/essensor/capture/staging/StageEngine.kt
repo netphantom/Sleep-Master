@@ -60,15 +60,18 @@ class StageEngine(
         for (session in sessions) {
             val endMs = session.endMs ?: continue
             val done = mutex.withLock {
-                if (closed || db.use { sleepEpochFeatureDao().getBetween(session.startMs, endMs) }.isEmpty()) return@withLock false
+                if (closed || db.use { sleepEpochFeatureDao().countBetween(session.startMs, endMs) } == 0) return@withLock false
                 val rows = db.use { sleepStageEpochDao().getBetween(session.startMs, endMs) }
                 // Cheap checks first: the sequence is only built for sessions
-                // whose stored stages could already be complete.
+                // whose stored stages could already be complete. A session
+                // too short to stage is current once it holds no stages.
                 val version = expectedVersion(spec.modelVersion, petsOnNight(session.startMs))
-                val current = rows.isNotEmpty() &&
-                    rows.all { it.modelVersion == version } &&
+                val current = rows.all { it.modelVersion == version } &&
                     stageableSequence(session.startMs, endMs).epochStartMs.lastOrNull()
-                        .let { lastStageable -> lastStageable == null || rows.last().epochStartMs >= lastStageable }
+                        .let { lastStageable ->
+                            if (lastStageable == null) rows.isEmpty()
+                            else rows.isNotEmpty() && rows.last().epochStartMs >= lastStageable
+                        }
                 if (current) return@withLock false
                 recomputeLocked(session.startMs, endMs)
                 true
@@ -87,7 +90,12 @@ class StageEngine(
 
     private suspend fun recomputeLocked(startMs: Long, endMs: Long): Int {
         val sequence = stageableSequence(startMs, endMs)
-        if (sequence.inputs.isEmpty()) return 0
+        if (sequence.inputs.isEmpty()) {
+            // Nothing to stage now (e.g. a shorter session than the model's
+            // minimum): stages of an earlier model must not linger.
+            db.use { sleepStageEpochDao().deleteBetween(startMs, endMs) }
+            return 0
+        }
         val model = classifier ?: createClassifier()
         // CPU work off the caller's thread (the service's is the main one);
         // the lock was taken on the caller's, so queueing order is kept.
@@ -121,9 +129,7 @@ class StageEngine(
         // The last epochs' centred HRV windows sit in the rows just after the
         // end; they exist once the session has closed.
         val features = db.use { sleepEpochFeatureDao().getBetween(startMs, endMs + HRV_CENTRE_OFFSET_EPOCHS * EPOCH_MS + HRV_ALIGN_TOLERANCE_MS) }
-        val sequence = StageSequenceBuilder.build(features, spec)
-        val n = sequence.epochStartMs.count { it <= endMs }
-        return StageSequence(sequence.epochStartMs.take(n), sequence.inputs.take(n))
+        return StageSequenceBuilder.build(features, spec, endMs)
     }
 
     private fun createClassifier(): StageClassifier = try {

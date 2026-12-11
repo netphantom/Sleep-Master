@@ -46,7 +46,7 @@ class StageModelSpec(
         val rows = raw.map { it.copyOf() }
         for (name in perNightColumns) {
             val c = featureOrder.indexOf(name).takeIf { it >= 0 } ?: continue
-            val values = rows.map { if (name in log1pColumns) kotlin.math.ln(1.0 + it[c]) else it[c] }
+            val values = rows.map { if (name in log1pColumns) kotlin.math.ln1p(maxOf(it[c], 0.0)) else it[c] }
             val sorted = values.sorted()
             val q1 = percentile(sorted, 0.25)
             val median = percentile(sorted, 0.5)

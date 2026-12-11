@@ -58,11 +58,14 @@ object StageSequenceBuilder {
      * (the centred window) when that row is there, ~120 s later and usable;
      * otherwise hrvPresent 0 and every HRV input 0. A session shorter than
      * the spec's per-night minimum gets no sequence. [epochs] is ordered by
-     * time.
+     * time. Only the epochs up to [endMs] are staged and make the night's
+     * per-night statistics, as in training; the rows after it only lend
+     * their HRV to the last epochs.
      */
-    fun build(epochs: List<SleepEpochFeature>, spec: StageModelSpec): StageSequence {
-        if (epochs.isEmpty() || epochs.size < spec.perNightMinEpochs) return StageSequence(emptyList(), emptyList())
-        val raw = epochs.indices.map { i ->
+    fun build(epochs: List<SleepEpochFeature>, spec: StageModelSpec, endMs: Long = Long.MAX_VALUE): StageSequence {
+        val n = epochs.count { it.epochStartMs <= endMs }
+        if (n == 0 || n < spec.perNightMinEpochs) return StageSequence(emptyList(), emptyList())
+        val raw = (0 until n).map { i ->
             val base = epochs[i]
             val hrv = epochs.getOrNull(i + HRV_CENTRE_OFFSET_EPOCHS)?.takeIf {
                 val offset = it.epochStartMs - base.epochStartMs - HRV_CENTRE_OFFSET_EPOCHS * EPOCH_MS
@@ -77,6 +80,6 @@ object StageSequenceBuilder {
                 }
             }
         }
-        return StageSequence(epochs.map { it.epochStartMs }, spec.inputsForNight(raw))
+        return StageSequence(epochs.take(n).map { it.epochStartMs }, spec.inputsForNight(raw))
     }
 }

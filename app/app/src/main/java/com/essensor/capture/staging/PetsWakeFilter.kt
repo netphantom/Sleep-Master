@@ -21,8 +21,17 @@ object PetsWakeFilter {
     const val MAX_RR_DELTA = 1.0
     /** Below this the breathing is not the sleeper's (out of bed, or moving a lot). */
     const val MIN_RR_RELIABLE = 0.5
-    /** A wake run this long is a real awakening, pets or not. */
+    /** Below this the heart rate is not the sleeper's either. */
+    const val MIN_HR_RELIABLE = 0.5
+    /**
+     * A wake run this long is a real awakening, pets or not. Measured in
+     * time, so missing epochs inside a run (no row) do not split it in two,
+     * up to [MAX_JOIN_GAP_MS]: a longer hole (a disconnection) ends the run.
+     */
     const val KEEP_WAKE_RUN_EPOCHS = 10
+
+    /** The longest hole between two wake epochs still read as one run (a reconnect, 2 min). */
+    const val MAX_JOIN_GAP_MS = 4 * EPOCH_MS
 
     private const val WAKE = 0
 
@@ -36,9 +45,10 @@ object PetsWakeFilter {
             }
             var end = i
             while (end + 1 < stages.size && stages[end + 1].stage == WAKE &&
-                stages[end + 1].epochStartMs - stages[end].epochStartMs == EPOCH_MS
+                stages[end + 1].epochStartMs - stages[end].epochStartMs <= MAX_JOIN_GAP_MS
             ) end++
-            if (end - i + 1 < KEEP_WAKE_RUN_EPOCHS) {
+            val spanEpochs = (stages[end].epochStartMs - stages[i].epochStartMs) / EPOCH_MS + 1
+            if (spanEpochs < KEEP_WAKE_RUN_EPOCHS) {
                 val baseline = baselineBefore(stages[i].epochStartMs, features)
                 if (baseline != null) {
                     for (k in i..end) {
@@ -55,6 +65,7 @@ object PetsWakeFilter {
 
     private fun baselineBefore(startMs: Long, features: Map<Long, SleepEpochFeature>): Baseline? {
         val before = (1..BASELINE_EPOCHS).mapNotNull { features[startMs - it * EPOCH_MS] }
+            .filter { isReliable(it) }
         if (before.isEmpty()) return null
         return Baseline(before.map { it.heartRateBpmMean }.average(), before.map { it.respRateBpmMean }.average())
     }
@@ -62,9 +73,12 @@ object PetsWakeFilter {
     private fun isPetMovement(f: SleepEpochFeature?, baseline: Baseline): Boolean =
         f != null &&
             f.movementIntensityPeak >= MOVING_PEAK &&
-            f.respRateReliableFraction >= MIN_RR_RELIABLE &&
+            isReliable(f) &&
             abs(f.heartRateBpmMean - baseline.hr) <= MAX_HR_DELTA_BPM &&
             abs(f.respRateBpmMean - baseline.rr) <= MAX_RR_DELTA
+
+    private fun isReliable(f: SleepEpochFeature): Boolean =
+        f.heartRateReliableFraction >= MIN_HR_RELIABLE && f.respRateReliableFraction >= MIN_RR_RELIABLE
 
     private fun asSleep(s: SleepStageEpoch): SleepStageEpoch {
         val sleep = listOf(1 to s.pLight, 2 to s.pDeep, 3 to s.pRem).maxBy { it.second }.first
