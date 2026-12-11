@@ -10,6 +10,8 @@ import androidx.lifecycle.viewModelScope
 import com.essensor.capture.CoreReading
 import com.essensor.capture.PermissionsUtil
 import com.essensor.capture.SensorConnectionService
+import com.essensor.capture.SleepMasterApp
+import com.essensor.capture.staging.requestRestage
 import com.essensor.capture.SleepStore
 import com.essensor.capture.SleepStageEpoch
 import com.essensor.capture.nightOf
@@ -246,7 +248,7 @@ class NightViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             store.use { preSleepNoteDao().upsert(updated) }
             // The pets note changes how the night is staged.
-            if (item == ChecklistItem.PETS) SensorConnectionService.requestRestage(getApplication())
+            if (item == ChecklistItem.PETS) requestRestage(getApplication<SleepMasterApp>().runningService)
         }
     }
 

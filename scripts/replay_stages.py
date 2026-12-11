@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from sleepstage.dataset import EPOCH_FEATURE_COLUMNS, HRV_COLUMNS, HRV_PRESENT_COLUMN, PER_NIGHT_MIN_EPOCHS, model_inputs
+from sleepstage.dataset import EPOCH_FEATURE_COLUMNS, HRV_COLUMNS, HRV_PRESENT_COLUMN, PER_NIGHT_COLUMNS, PER_NIGHT_MIN_EPOCHS, model_inputs
 from sleepstage.export import MODEL_FILE, run_step_model
 
 EPOCH_MS = 30_000
@@ -69,6 +69,18 @@ def device_inputs(rows: pd.DataFrame, end: int) -> tuple[list[int], np.ndarray]:
     return [starts[i] for i in keep], frame.iloc[keep].reset_index(drop=True)
 
 
+def inputs_from_sidecar(frame: pd.DataFrame, sidecar: dict) -> np.ndarray:
+    """The model's inputs for one night, as the app builds them from the
+    exported sidecar: its per-night columns, then its global stats."""
+    stats = {k: tuple(v) for k, v in sidecar["stats"].items()}
+    per_night = sidecar.get("per_night", {}).get("columns", PER_NIGHT_COLUMNS)
+    order = sidecar["feature_order"]
+    inputs = model_inputs(frame.assign(_night=0), stats, "_night", per_night)[order].to_numpy(np.float32)
+    for name in sidecar.get("constant_in_training", []):
+        inputs[:, order.index(name)] = 0.0
+    return inputs
+
+
 def pets_filter(stages: list[int], probs: np.ndarray, starts: list[int], rows: pd.DataFrame) -> list[int]:
     by_start = {int(r.epochStartMs): r for r in rows.itertuples()}
     out = list(stages)
@@ -111,10 +123,7 @@ def main() -> int:
         print(f"only {len(starts)} epochs: not staged")
         return 1
     sidecar = json.loads((args.model / "normalization_stats.json").read_text())
-    stats = {k: tuple(v) for k, v in sidecar["stats"].items()}
-    inputs = model_inputs(frame.assign(_night=0), stats, "_night")[sidecar["feature_order"]].to_numpy(np.float32)
-    for name in sidecar.get("constant_in_training", []):
-        inputs[:, sidecar["feature_order"].index(name)] = 0.0
+    inputs = inputs_from_sidecar(frame, sidecar)
     probs = run_step_model(args.model / MODEL_FILE, inputs)
     stages = [int(np.argmax(p)) for p in probs]
     if args.pets:

@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
  * Recents (standard Android behavior for a foreground service with an
  * active notification).
  */
-class SensorConnectionService : Service(), BleCaptureListener {
+class SensorConnectionService : Service(), BleCaptureListener, com.essensor.capture.staging.Restager {
 
     companion object {
         private const val PERSIST_INTERVAL_MS = 60_000L
@@ -62,16 +62,11 @@ class SensorConnectionService : Service(), BleCaptureListener {
 
         /** Action: forget the saved sensor and pair the first one found (see [pairNewSensor]). */
         const val ACTION_PAIR_NEW = "com.essensor.capture.PAIR_NEW"
-        /** Restage the closed sessions whose stored stages are stale (e.g. the pets note changed). */
-        const val ACTION_RESTAGE = "com.essensor.capture.RESTAGE"
+    }
 
-        /** Asks the service to restage, starting it if needed; the connection is left as it is. */
-        fun requestRestage(context: Context) {
-            androidx.core.content.ContextCompat.startForegroundService(
-                context,
-                Intent(context, SensorConnectionService::class.java).setAction(ACTION_RESTAGE),
-            )
-        }
+    /** Restages the stale closed sessions (e.g. the pets note changed); the connection is left as it is. */
+    override fun restage() {
+        scope.launch { stageScheduler.backfill() }
     }
 
     private val binder = LocalBinder()
@@ -260,8 +255,6 @@ class SensorConnectionService : Service(), BleCaptureListener {
         startForeground(ConnectionNotification.ID, notification.build())
         if (intent?.action == ACTION_PAIR_NEW) {
             pairNewSensor()
-        } else if (intent?.action == ACTION_RESTAGE) {
-            scope.launch { stageScheduler.backfill() }
         } else {
             startConnection()
         }
