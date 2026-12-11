@@ -313,6 +313,13 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "(extraction over the real dataset costs ~20 minutes, which makes model experiments impractical)",
     )
     parser.add_argument(
+        "--extra-cache",
+        type=Path,
+        action="append",
+        default=[],
+        help="feature cache of another dataset (e.g. sleepstage.cinc), added to the training split only; repeatable",
+    )
+    parser.add_argument(
         "--sleep-period-margin",
         type=int,
         default=None,
@@ -409,13 +416,22 @@ class _Prepared:
 
 
 def _prepare(
-    everything: pd.DataFrame, seed: int, subject_count: int, per_night_columns: list[str] = PER_NIGHT_COLUMNS
+    everything: pd.DataFrame,
+    seed: int,
+    subject_count: int,
+    per_night_columns: list[str] = PER_NIGHT_COLUMNS,
+    extra: pd.DataFrame | None = None,
 ) -> _Prepared | None:
+    """extra: nights from other datasets, added to the training split only,
+    so validation and test stay the same subjects with or without them."""
     splits = split_subjects(sorted(everything["subject_id"].unique().tolist()), train_frac=0.6, val_frac=0.2, seed=seed)
     empty = [name for name, ids in splits.items() if not ids]
     if empty:
         print(f"split(s) {empty} came out empty with {subject_count} subject(s): need at least 4", file=sys.stderr)
         return None
+    if extra is not None and len(extra):
+        splits["train"] = splits["train"] + list(dict.fromkeys(extra["subject_id"]))
+        everything = pd.concat([everything, extra[everything.columns]], ignore_index=True)
     per_night = normalize_per_night(everything, "subject_id", per_night_columns)
     train_features = per_night[per_night["subject_id"].isin(splits["train"])][EPOCH_FEATURE_COLUMNS]
     stats = fit_normalization(train_features)
@@ -525,7 +541,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.sleep_period_margin is not None:
         frame.everything = trim_to_sleep_period(frame.everything, args.sleep_period_margin)
     per_night_columns = [] if args.no_per_night else PER_NIGHT_COLUMNS
-    prepared = _prepare(frame.everything, args.seed, frame.subject_count, per_night_columns)
+    extra = None
+    if args.extra_cache:
+        extra = pd.concat([pd.read_csv(path) for path in args.extra_cache], ignore_index=True)
+        if args.sleep_period_margin is not None:
+            extra = trim_to_sleep_period(extra, args.sleep_period_margin)
+        print(f"extra training nights: {extra['subject_id'].nunique()} ({len(extra)} epochs)")
+    prepared = _prepare(frame.everything, args.seed, frame.subject_count, per_night_columns, extra)
     if prepared is None:
         return 1
     model = _train(prepared, args)

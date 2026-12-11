@@ -360,3 +360,24 @@ def test_trim_to_sleep_period_keeps_the_margin_around_first_and_last_sleep():
     kept = out[out["subject_id"] == "a"]["epoch_index"].tolist()
     assert kept == list(range(30, 74))
     assert out[out["subject_id"] == "b"].empty, "a night without sleep has no sleep period"
+
+
+def test_extra_subjects_join_the_training_split_only_and_leave_the_others_as_they_were():
+    import numpy as np
+    import pandas as pd
+    from sleepstage.dataset import EPOCH_FEATURE_COLUMNS
+    from sleepstage.train import _prepare
+
+    rng = np.random.default_rng(0)
+
+    def night(subject: str) -> pd.DataFrame:
+        frame = pd.DataFrame(rng.normal(size=(30, len(EPOCH_FEATURE_COLUMNS))), columns=EPOCH_FEATURE_COLUMNS)
+        frame["hrvPresent"] = 1.0
+        return frame.assign(subject_id=subject, epoch_index=range(30), label=rng.integers(0, 4, 30))
+
+    main = pd.concat([night(f"mesa-{i}") for i in range(10)], ignore_index=True)
+    extra = pd.concat([night(f"cinc-{i}") for i in range(3)], ignore_index=True)
+    alone = _prepare(main, 7, 10)
+    joined = _prepare(main, 7, 10, extra=extra)
+    assert joined.splits["val"] == alone.splits["val"] and joined.splits["test"] == alone.splits["test"]
+    assert joined.splits["train"] == alone.splits["train"] + ["cinc-0", "cinc-1", "cinc-2"]

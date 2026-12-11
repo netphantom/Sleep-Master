@@ -294,9 +294,24 @@ def extract_epoch_features(
     the way the device's movement gate treats one -- no sub-window of it
     counts as reliable. Epochs past the end of the list count as no movement,
     which is what an actigraphy recording shorter than the PSG means."""
-    rng = rng or np.random.default_rng()
     ecg, ecg_fs, resp, resp_fs = _read_channels(edf_path)
+    return extract_epoch_features_from_signals(
+        ecg, ecg_fs, resp, resp_fs, epoch_seconds, noise_profile, rng, movement_flags
+    )
 
+
+def extract_epoch_features_from_signals(
+    ecg: np.ndarray,
+    ecg_fs: float,
+    resp: np.ndarray,
+    resp_fs: float,
+    epoch_seconds: int = 30,
+    noise_profile: NoiseProfile | None = None,
+    rng: np.random.Generator | None = None,
+    movement_flags: Sequence[bool] | None = None,
+) -> pd.DataFrame:
+    """extract_epoch_features on signals already read, from any recording format."""
+    rng = rng or np.random.default_rng()
     ecg_filtered = _bandpass(ecg, ecg_fs, HEART_BAND_HZ)
     resp_filtered = _bandpass(resp, resp_fs, RESP_BAND_HZ)
 
