@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from sleepstage.dataset import HRV_COLUMNS
-from sleepstage.train import build_subject_frame, collect_subjects, main, sample_weights, train_model
+from sleepstage.train import drop_hrv_runs, build_subject_frame, collect_subjects, main, sample_weights, train_model
 from tests.synthetic_edf import write_synthetic_edf
 
 
@@ -318,3 +318,32 @@ def test_unscored_epochs_do_not_make_an_aligned_subject_look_misaligned(tmp_path
 
     assert not frame["epoch_index"].isin([6, 7, 8]).any()
     assert len(frame) > 0
+
+
+def test_drop_hrv_runs_removes_about_the_rate_in_long_runs():
+    n_nights, n, present_idx, hrv_idx = 3, 600, 0, [1, 2]
+    X = np.ones((n_nights, n, 3), dtype=np.float32)
+    dropped = drop_hrv_runs(X, [n] * n_nights, present_idx, hrv_idx, rate=0.5, rng=np.random.default_rng(1))
+    assert (X == 1.0).all(), "the input is not modified"
+    for night in dropped:
+        removed = night[:, present_idx] == -1.0
+        assert 0.4 <= removed.mean() <= 0.6
+        assert (night[removed][:, hrv_idx] == 0.0).all()
+        runs, length = [], 0
+        for r in removed:
+            if r:
+                length += 1
+            elif length:
+                runs.append(length)
+                length = 0
+        if length:
+            runs.append(length)
+        assert min(runs) >= 10
+
+
+def test_drop_hrv_runs_leaves_padding_and_absent_epochs_alone():
+    X = np.zeros((1, 100, 3), dtype=np.float32)
+    X[0, :50] = 1.0
+    dropped = drop_hrv_runs(X, [50], 0, [1, 2], rate=1.0, rng=np.random.default_rng(0))
+    assert (dropped[0, :50, 0] == -1.0).all()
+    assert (dropped[0, 50:] == 0.0).all()

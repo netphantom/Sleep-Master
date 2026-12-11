@@ -43,6 +43,7 @@ HRV_COLUMNS = [
 ]
 
 HRV_PRESENT_COLUMN = "hrvPresent"
+HRV_PRESENT_STATS = (0.5, 0.5)
 
 # The columns of a feature row as the device stores it (and extraction
 # writes it), hrvAvailable aside.
@@ -90,8 +91,14 @@ CONSTANT_STD = 1e-9
 
 
 def fit_normalization(train_df: pd.DataFrame) -> dict[str, tuple[float, float]]:
+    """Mean and std per column. hrvPresent (0/1) gets (0.5, 0.5), so it reaches
+    the model as -1/+1: a real epoch is then never the all-zero vector the
+    Masking layer takes for padding, even when every other input sits at 0."""
     stats: dict[str, tuple[float, float]] = {}
     for col in train_df.columns:
+        if col == HRV_PRESENT_COLUMN:
+            stats[col] = HRV_PRESENT_STATS
+            continue
         mean = float(train_df[col].mean())
         std = float(train_df[col].std())
         stats[col] = (mean, std if std > CONSTANT_STD else 1.0)
@@ -157,3 +164,20 @@ def normalize_per_night(df: pd.DataFrame, subject_col: str) -> pd.DataFrame:
             out[at] = (values[at] - med) / iqr if iqr > PER_NIGHT_MIN_IQR else 0.0
         result[col] = out
     return result
+
+
+def finish_inputs(per_night: pd.DataFrame, stats: dict[str, tuple[float, float]]) -> pd.DataFrame:
+    """Global z-score of rows already through normalize_per_night; then an
+    epoch without HRV reads exactly 0 in every HRV column, whatever the
+    statistics."""
+    result = apply_normalization(per_night, stats)
+    if HRV_PRESENT_COLUMN in per_night.columns:
+        present = per_night[HRV_PRESENT_COLUMN].to_numpy() == 1.0
+        columns = [c for c in HRV_COLUMNS if c in result.columns]
+        result.loc[~present, columns] = 0.0
+    return result
+
+
+def model_inputs(raw: pd.DataFrame, stats: dict[str, tuple[float, float]], subject_col: str) -> pd.DataFrame:
+    """The model's input rows from raw feature rows: per night, then global."""
+    return finish_inputs(normalize_per_night(raw, subject_col), stats)

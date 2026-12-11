@@ -16,8 +16,17 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import tensorflow as tf
 
+from sleepstage.dataset import (
+    HRV_COLUMNS,
+    HRV_PRESENT_COLUMN,
+    LOG1P_COLUMNS,
+    PER_NIGHT_COLUMNS,
+    PER_NIGHT_MIN_EPOCHS,
+    model_inputs,
+)
 from sleepstage.model import build_step_model
 
 SIGNATURE_KEY = "step"
@@ -97,6 +106,18 @@ def export_model(
                 "feature_order": list(feature_order),
                 "stats": {k: list(v) for k, v in normalization_stats.items()},
                 "constant_in_training": list(constant_features),
+                # Before the z-score above, each night's base columns are
+                # centred on their median and scaled by their IQR (log1p
+                # first for the listed ones); a night shorter than
+                # min_epochs is not staged.
+                "per_night": {
+                    "columns": PER_NIGHT_COLUMNS,
+                    "log1p": LOG1P_COLUMNS,
+                    "min_epochs": PER_NIGHT_MIN_EPOCHS,
+                },
+                # 0/1, fed as is; where 0 every hrv_columns input is 0.
+                "hrv_present_feature": HRV_PRESENT_COLUMN,
+                "hrv_columns": HRV_COLUMNS,
             },
             indent=2,
         )
@@ -141,13 +162,12 @@ def write_golden(
 ) -> None:
     """Fixture for the on-device parity test: raw (not normalized) inputs in
     feature_order, and the trained model's probabilities on them from a zero
-    state. tflite_path is not read: the expectation comes from the Keras model,
+    state, the rows normalised as one night (dataset.model_inputs). tflite_path is not read: the expectation comes from the Keras model,
     so the phone is checked against what was measured, not against itself."""
     del tflite_path
     raw = np.asarray(raw_rows, np.float64)
-    means = np.array([normalization_stats[c][0] for c in feature_order])
-    stds = np.array([normalization_stats[c][1] for c in feature_order])
-    normalized = ((raw - means) / stds).astype(np.float32)
+    frame = pd.DataFrame(raw, columns=list(feature_order)).assign(_night=0)
+    normalized = model_inputs(frame, normalization_stats, "_night")[list(feature_order)].to_numpy(np.float32)
     probabilities = model(normalized[None], training=False).numpy()[0]
     output_path.write_text(
         json.dumps(

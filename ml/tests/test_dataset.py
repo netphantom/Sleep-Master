@@ -8,6 +8,8 @@ from sleepstage.dataset import (
     build_sequences,
     fit_normalization,
     normalize_per_night,
+    model_inputs,
+    HRV_COLUMNS,
     split_subjects,
 )
 
@@ -96,3 +98,20 @@ def test_normalize_per_night_is_per_subject():
     out = normalize_per_night(both, "subject_id")
     for subject in ("a", "b"):
         assert out[out["subject_id"] == subject]["heartRateBpmMean"].median() == pytest.approx(0.0)
+
+
+def test_model_inputs_zeroes_absent_hrv_and_signs_presence():
+    rows = pd.DataFrame({c: [1.0, 2.0, 3.0, 4.0] for c in EPOCH_FEATURE_COLUMNS}).assign(night="a")
+    rows["hrvPresent"] = [1.0, 0.0, 1.0, 0.0]
+    rows.loc[rows["hrvPresent"] == 0.0, HRV_COLUMNS] = 0.0
+    stats = {c: (10.0, 2.0) for c in EPOCH_FEATURE_COLUMNS}
+    stats["hrvPresent"] = (0.5, 0.5)
+    out = model_inputs(rows, stats, "night")
+    assert list(out["hrvPresent"]) == [1.0, -1.0, 1.0, -1.0]
+    assert (out.loc[[1, 3], HRV_COLUMNS] == 0.0).all().all()
+    assert (out.loc[[0, 2], HRV_COLUMNS] != 0.0).all().all()
+
+
+def test_fit_normalization_maps_hrv_present_to_plus_minus_one():
+    stats = fit_normalization(pd.DataFrame({"hrvPresent": [1.0, 1.0, 1.0]}))
+    assert stats["hrvPresent"] == (0.5, 0.5)

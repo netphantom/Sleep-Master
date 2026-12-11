@@ -23,6 +23,10 @@ import pandas as pd
 from sleepstage.actigraphy import movement_flags_for_subject
 from sleepstage.dataset import (
     EPOCH_FEATURE_COLUMNS,
+    HRV_COLUMNS,
+    HRV_PRESENT_COLUMN,
+    finish_inputs,
+    normalize_per_night,
     apply_normalization,
     build_sequences,
     constant_features,
@@ -87,6 +91,46 @@ def sample_weights(
     for c in range(n_classes):
         weights[(y == c) & real] = balanced[c]
     return weights
+
+
+# Runs of epochs whose HRV is removed in training: on the phone HRV goes
+# missing for minutes at a time, not one epoch here and there.
+HRV_DROP_RUN_EPOCHS = (10, 60)
+# hrvPresent 0 after its (0.5, 0.5) normalisation.
+HRV_ABSENT_INPUT = -1.0
+
+
+def drop_hrv_runs(
+    X: np.ndarray, lengths: list[int], present_idx: int, hrv_idx: list[int], rate: float, rng
+) -> np.ndarray:
+    """A copy of the normalised sequences [X] where, in each night, runs of
+    HRV_DROP_RUN_EPOCHS epochs lose their HRV (normalised hrvPresent -1, the
+    HRV columns 0) until about [rate] of the night's epochs with HRV have
+    none. Padding and epochs already without HRV are left as they are."""
+    out = X.copy()
+    lo, hi = HRV_DROP_RUN_EPOCHS
+    for night, n in enumerate(lengths):
+        present = out[night, :n, present_idx] > 0.0
+        target = int(round(rate * present.sum()))
+        if target == 0:
+            continue
+        if n <= lo:
+            removed = present
+        else:
+            removed = np.zeros(n, dtype=bool)
+            for _ in range(10 * n):
+                remaining = target - int((removed & present).sum())
+                if remaining <= 0:
+                    break
+                length = int(rng.integers(lo, hi + 1))
+                length = max(lo, min(length, remaining))
+                start = int(rng.integers(0, n - length + 1))
+                removed[start : start + length] = True
+            removed &= present
+        out[night, :n][removed, present_idx] = HRV_ABSENT_INPUT
+        for column in hrv_idx:
+            out[night, :n][removed, column] = 0.0
+    return out
 
 
 def train_model(
@@ -252,6 +296,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "(extraction over the real dataset costs ~20 minutes, which makes model experiments impractical)",
     )
     parser.add_argument(
+        "--hrv-dropout",
+        type=float,
+        default=0.5,
+        help="fraction of each training night's epochs with HRV that lose it, in runs (1.0 = a base-only model)",
+    )
+    parser.add_argument(
         "--min-subjects",
         type=int,
         default=50,
@@ -335,10 +385,11 @@ def _prepare(everything: pd.DataFrame, seed: int, subject_count: int) -> _Prepar
     if empty:
         print(f"split(s) {empty} came out empty with {subject_count} subject(s): need at least 4", file=sys.stderr)
         return None
-    train_features = everything[everything["subject_id"].isin(splits["train"])][EPOCH_FEATURE_COLUMNS]
+    per_night = normalize_per_night(everything, "subject_id")
+    train_features = per_night[per_night["subject_id"].isin(splits["train"])][EPOCH_FEATURE_COLUMNS]
     stats = fit_normalization(train_features)
     normalized = everything.copy()
-    normalized[EPOCH_FEATURE_COLUMNS] = apply_normalization(everything[EPOCH_FEATURE_COLUMNS], stats)
+    normalized[EPOCH_FEATURE_COLUMNS] = finish_inputs(per_night[EPOCH_FEATURE_COLUMNS], stats)
 
     sequences = {}
     for name, subject_ids in splits.items():
@@ -352,6 +403,11 @@ def _prepare(everything: pd.DataFrame, seed: int, subject_count: int) -> _Prepar
 def _train(prepared: _Prepared, args: argparse.Namespace):
     X_train, y_train, train_lengths = prepared.sequences["train"]
     X_val, y_val, val_lengths = prepared.sequences["val"]
+    # The train split learns to stage without HRV too; validation keeps its
+    # real HRV, so early stopping watches the phone's usual case.
+    X_train = drop_hrv_runs(
+        X_train, train_lengths, *_hrv_indices(), rate=args.hrv_dropout, rng=np.random.default_rng(args.seed)
+    )
     return train_model(
         X_train,
         y_train,
@@ -365,8 +421,24 @@ def _train(prepared: _Prepared, args: argparse.Namespace):
     )
 
 
-def _evaluate_on_test(model, prepared: _Prepared):
+def _hrv_indices() -> tuple[int, list[int]]:
+    return EPOCH_FEATURE_COLUMNS.index(HRV_PRESENT_COLUMN), [EPOCH_FEATURE_COLUMNS.index(c) for c in HRV_COLUMNS]
+
+
+def _without_hrv(X: np.ndarray, lengths: list[int]) -> np.ndarray:
+    """Every real epoch as if HRV were never available; padding stays 0."""
+    present_idx, hrv_idx = _hrv_indices()
+    out = X.copy()
+    for night, n in enumerate(lengths):
+        out[night, :n, present_idx] = HRV_ABSENT_INPUT
+        out[night, :n, hrv_idx] = 0.0
+    return out
+
+
+def _evaluate_on_test(model, prepared: _Prepared, hrv: bool = True):
     X_test, y_test, test_lengths = prepared.sequences["test"]
+    if not hrv:
+        X_test = _without_hrv(X_test, test_lengths)
     predictions = np.argmax(model.predict(X_test, verbose=0), axis=-1)
     return evaluate(
         _flatten_without_padding(y_test, test_lengths),
@@ -422,6 +494,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     model = _train(prepared, args)
     report = _evaluate_on_test(model, prepared)
+    report_without_hrv = _evaluate_on_test(model, prepared, hrv=False)
 
     label_map = {int(member): member.name for member in SleepClass}
     model_version, parity_error, golden_subject = _export(model, prepared, frame.everything, label_map, args.output_dir)
@@ -446,15 +519,24 @@ def main(argv: list[str] | None = None) -> int:
                 "model_version": model_version,
                 "step_parity_max_abs_error": parity_error,
                 "golden_subject": golden_subject,
+                "hrv_dropout": args.hrv_dropout,
+                "without_hrv": {
+                    "accuracy": report_without_hrv.accuracy,
+                    "balanced_accuracy": report_without_hrv.balanced_accuracy,
+                    "cohens_kappa": report_without_hrv.cohens_kappa,
+                    "per_class_f1": {label_map[k]: v for k, v in report_without_hrv.per_class_f1.items()},
+                },
             },
             indent=2,
         )
     )
-    print(
-        f"accuracy {report.accuracy:.3f}  balanced accuracy {report.balanced_accuracy:.3f}  "
-        f"kappa {report.cohens_kappa:.3f}  (literature reference: kappa 0.4-0.6)"
-    )
-    print("per-class F1: " + "  ".join(f"{label_map[k]}={v:.3f}" for k, v in report.per_class_f1.items()))
+    for title, r in (("real HRV", report), ("HRV absent", report_without_hrv)):
+        print(f"== {title}")
+        print(
+            f"accuracy {r.accuracy:.3f}  balanced accuracy {r.balanced_accuracy:.3f}  "
+            f"kappa {r.cohens_kappa:.3f}  (literature reference: kappa 0.4-0.6)"
+        )
+        print("per-class F1: " + "  ".join(f"{label_map[k]}={v:.3f}" for k, v in r.per_class_f1.items()))
     print(f"confusion matrix (rows = true {[m.name for m in SleepClass]}):\n{report.confusion_matrix}")
     print(f"model {model_version}, step/sequence parity on {golden_subject}: max |diff| {parity_error:.2e}")
     if parity_error > STEP_PARITY_TOLERANCE:

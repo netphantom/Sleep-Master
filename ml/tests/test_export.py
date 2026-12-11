@@ -5,7 +5,15 @@ from pathlib import Path
 import numpy as np
 import tensorflow as tf
 
-from sleepstage.dataset import EPOCH_FEATURE_COLUMNS
+from sleepstage.dataset import (
+    EPOCH_FEATURE_COLUMNS,
+    HRV_COLUMNS,
+    LOG1P_COLUMNS,
+    PER_NIGHT_COLUMNS,
+    PER_NIGHT_MIN_EPOCHS,
+    model_inputs,
+)
+import pandas as pd
 from sleepstage.dataset import constant_features
 from sleepstage.export import export_model, step_parity_error, write_golden
 from sleepstage.model import build_model
@@ -35,6 +43,9 @@ def test_export_writes_the_single_step_model_and_sidecar(tmp_path: Path):
         "feature_order": EPOCH_FEATURE_COLUMNS,
         "stats": {"heartRateBpmMean": [60.0, 10.0]},
         "constant_in_training": [],
+        "per_night": {"columns": PER_NIGHT_COLUMNS, "log1p": LOG1P_COLUMNS, "min_epochs": PER_NIGHT_MIN_EPOCHS},
+        "hrv_present_feature": "hrvPresent",
+        "hrv_columns": HRV_COLUMNS,
     }
     assert json.loads((tmp_path / "label_map.json").read_text()) == {"0": "WAKE", "1": "LIGHT", "2": "DEEP", "3": "REM"}
     assert (tmp_path / "model_version.txt").read_text().strip() == version
@@ -66,20 +77,26 @@ def test_single_step_matches_the_model_on_the_whole_sequence(tmp_path: Path):
 
 
 def test_golden_holds_raw_inputs_and_model_probabilities(tmp_path: Path):
+    # The phone gets the raw rows and must find these probabilities: the
+    # inputs go through the same per-night step, global z-score and zeroing of
+    # absent HRV as in training, over the golden rows alone.
     model = _trained_like_model()
     columns = EPOCH_FEATURE_COLUMNS
     stats = {c: (float(i), 2.0) for i, c in enumerate(columns)}
+    stats["hrvPresent"] = (0.5, 0.5)
     version = export_model(model, stats, {0: "WAKE"}, tmp_path, feature_order=columns)
     raw = np.random.default_rng(2).normal(loc=5.0, size=(30, len(columns)))
+    raw[:, columns.index("hrvPresent")] = 1.0
+    raw[10:20, columns.index("hrvPresent")] = 0.0
 
     write_golden(model, tmp_path / "model_step.tflite", raw, stats, columns, version, tmp_path / "golden.json")
 
     golden = json.loads((tmp_path / "golden.json").read_text())
     assert golden["model_version"] == version and golden["feature_order"] == columns
     np.testing.assert_allclose(golden["inputs_raw"], raw, rtol=1e-6)
-    means = np.array([stats[c][0] for c in columns])
-    stds = np.array([stats[c][1] for c in columns])
-    normalized = ((raw - means) / stds).astype(np.float32)
+    frame = pd.DataFrame(raw, columns=columns).assign(night=0)
+    normalized = model_inputs(frame, stats, "night")[columns].to_numpy(np.float32)
+    assert (normalized[10:20, [columns.index(c) for c in HRV_COLUMNS]] == 0.0).all()
     np.testing.assert_allclose(golden["probabilities"], model(normalized[None])[0].numpy(), atol=1e-5)
 
 
