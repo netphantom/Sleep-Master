@@ -135,6 +135,8 @@ def drop_hrv_runs(
     return out
 
 
+# The subject splits; "test_sleep_period" is the test nights again, cut.
+MAIN_SPLITS = ("train", "val", "test")
 # A test night cut to its sleep period is scored as a night of its own.
 SLEEP_PERIOD_SUFFIX = "#sleep-period"
 
@@ -578,6 +580,7 @@ def main(argv: list[str] | None = None) -> int:
     if "test_sleep_period" in prepared.sequences:
         sleep_period = {
             "margin_epochs": args.sleep_period_margin,
+            "nights": len(prepared.splits["test_sleep_period"]),
             **{
                 key: {
                     "accuracy": r.accuracy,
@@ -604,8 +607,8 @@ def main(argv: list[str] | None = None) -> int:
                 "per_class_f1": {label_map[k]: v for k, v in report.per_class_f1.items()},
                 "subjects_used": frame.subject_count,
                 "subjects_skipped": frame.skipped,
-                "split_sizes": {name: len(ids) for name, ids in prepared.splits.items()},
-                "split_subject_ids": {name: list(ids) for name, ids in prepared.splits.items()},
+                "split_sizes": {name: len(prepared.splits[name]) for name in MAIN_SPLITS},
+                "split_subject_ids": {name: list(prepared.splits[name]) for name in MAIN_SPLITS},
                 "epochs_scored": int(sum(test_lengths)),
                 "training_epochs_requested": args.epochs,
                 "noise_injected": not args.no_noise,

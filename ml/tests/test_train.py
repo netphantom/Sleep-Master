@@ -285,6 +285,24 @@ def test_train_writes_the_single_step_artefacts_and_the_parity(tmp_path):
     assert (out / "model_step.tflite").exists() and (out / "model.keras").exists()
 
 
+def test_sleep_period_margin_reports_whole_test_nights_and_their_sleep_periods(tmp_path):
+    dataset_dir = tmp_path / "dataset"
+    for index in range(1, 6):
+        _write_dataset_subject(dataset_dir, f"mesa-sleep-{index:04d}", index, [0] * 10 + [2, 2, 5, 3] * 5 + [0] * 10)
+    out = tmp_path / "out"
+
+    assert main(["--dataset-dir", str(dataset_dir), "--output-dir", str(out), "--epochs", "1",
+                 "--hidden-units", "4", "--no-noise", "--min-subjects", "5", "--sleep-period-margin", "2"]) == 0
+
+    report = json.loads((out / "report.json").read_text())
+    assert set(report["split_sizes"]) == {"train", "val", "test"}
+    assert report["epochs_scored"] == 40 * report["split_sizes"]["test"], "test nights are scored whole"
+    cut = report["test_sleep_period"]
+    assert cut["margin_epochs"] == 2 and cut["nights"] == report["split_sizes"]["test"]
+    assert set(cut["real_hrv"]["per_class_f1"]) <= {"WAKE", "LIGHT", "DEEP", "REM"}
+    assert 0.0 <= cut["without_hrv"]["balanced_accuracy"] <= 1.0
+
+
 def test_failed_parity_leaves_no_shippable_model(tmp_path, monkeypatch):
     # An export that does not match the trained model must not look ready:
     # only the report (with the error) and model.keras are left, to find out why.

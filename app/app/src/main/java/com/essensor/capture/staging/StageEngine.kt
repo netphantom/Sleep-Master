@@ -144,8 +144,18 @@ class StageEngine(
 }
 
 /**
- * The version stored with a session's stages: the model's, plus "+pets" for a
- * night noted with pets on the bed, so toggling the note makes [StageEngine.backfill]
- * see the stored stages as stale and restage the night.
+ * Bumped when the app's own staging rules change (how inputs are built, the
+ * pets filter) with the same model, so the nights already staged are redone.
+ * 2: per-night statistics without the rows after the end; pets filter runs
+ * measured in time, reliable baselines.
  */
-fun expectedVersion(base: String, pets: Boolean): String = if (pets) "$base+pets" else base
+const val STAGING_RULES_REVISION = 2
+
+/**
+ * The version stored with a session's stages: the model's and the staging
+ * rules' revision, plus "+pets" for a night noted with pets on the bed, so
+ * a new revision or toggling the note makes [StageEngine.backfill] see the
+ * stored stages as stale and restage the night.
+ */
+fun expectedVersion(base: String, pets: Boolean): String =
+    "$base+r$STAGING_RULES_REVISION" + if (pets) "+pets" else ""

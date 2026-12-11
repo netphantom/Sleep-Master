@@ -78,7 +78,7 @@ class StageEngineTest {
     private fun engine(features: List<SleepEpochFeature>, stages: FakeStageDao, classifier: FakeClassifier) =
         StageEngine(FakeSleepDb(FakeDaos(features = FakeFeatureDao(features), stages = stages)), spec) { classifier }
 
-    private fun row(startMs: Long, version: String = "test-model") = SleepStageEpoch(startMs, 1, 0f, 1f, 0f, 0f, version)
+    private fun row(startMs: Long, version: String = expectedVersion("test-model", false)) = SleepStageEpoch(startMs, 1, 0f, 1f, 0f, 0f, version)
 
     private suspend fun waitUntilClassifying(classifier: FakeClassifier) {
         while (classifier.running.get() == 0) kotlinx.coroutines.delay(1)
@@ -95,7 +95,7 @@ class StageEngineTest {
         val row = stages.rows.getValue(0L)
         assertEquals(1, row.stage)
         assertEquals(0.6f, row.pLight, 1e-6f)
-        assertEquals("test-model", row.modelVersion)
+        assertEquals(expectedVersion("test-model", false), row.modelVersion)
     }
 
     @Test
@@ -106,7 +106,7 @@ class StageEngineTest {
 
         engine(contiguous(10), stages, FakeClassifier()).recompute(0L, end)
 
-        assertEquals("the old row inside the range must go", "test-model", stages.rows.getValue(7 * EPOCH_MS).modelVersion)
+        assertEquals("the old row inside the range must go", expectedVersion("test-model", false), stages.rows.getValue(7 * EPOCH_MS).modelVersion)
         assertEquals("old", stages.rows.getValue(end + 60_000L).modelVersion)
     }
 
@@ -257,6 +257,13 @@ class StageEngineTest {
         assertEquals(0, classifier.calls.get())
     }
 
+    @Test
+    fun storedVersionCarriesTheStagingRulesRevision() {
+        // Stages from before the revision (the bare model version) are stale.
+        assertEquals("m+r$STAGING_RULES_REVISION", expectedVersion("m", false))
+        assertEquals("m+r$STAGING_RULES_REVISION+pets", expectedVersion("m", true))
+    }
+
     private fun petsEngine(features: List<SleepEpochFeature>, stages: FakeStageDao, classifier: StageClassifier, pets: () -> Boolean) =
         StageEngine(FakeSleepDb(FakeDaos(features = FakeFeatureDao(features), stages = stages)), spec, { pets() }) { classifier }
 
@@ -273,7 +280,7 @@ class StageEngineTest {
     fun petsNightWritesPetsVersion() = runBlocking {
         val stages = FakeStageDao()
         petsEngine(contiguous(10), stages, FakeClassifier()) { true }.recompute(0L, end)
-        assertTrue(stages.rows.values.all { it.modelVersion == "test-model+pets" })
+        assertTrue(stages.rows.values.all { it.modelVersion == expectedVersion("test-model", true) })
     }
 
     @Test
@@ -307,7 +314,7 @@ class StageEngineTest {
         engine.backfill(listOf(session))
         pets = true
         assertEquals(listOf(1L), engine.backfill(listOf(session)))
-        assertTrue(stages.rows.values.all { it.modelVersion == "test-model+pets" })
+        assertTrue(stages.rows.values.all { it.modelVersion == expectedVersion("test-model", true) })
     }
 
     @Test
