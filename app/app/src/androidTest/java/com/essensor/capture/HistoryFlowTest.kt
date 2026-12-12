@@ -166,9 +166,9 @@ class HistoryFlowTest {
         composeRule.onNodeWithTag("historyTab-notes").performClick()
 
         composeRule.awaitText(context.getString(R.string.trend_insufficient_data))
-        // All 5 items are below the 3-night threshold with an empty database.
+        // Every item is below the 3-night threshold with an empty database.
         composeRule.onAllNodesWithText(context.getString(R.string.trend_insufficient_data))
-            .assertCountEquals(5)
+            .assertCountEquals(com.essensor.capture.notes.ChecklistItem.entries.size)
     }
 }
 
