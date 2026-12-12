@@ -1,5 +1,6 @@
 package com.essensor.capture
 
+import com.essensor.capture.settings.RawSignalPrefs
 import com.essensor.capture.sensor.LinkState
 import com.essensor.capture.sensor.LinkTracker
 import com.essensor.capture.sensor.SensorLink
@@ -93,6 +94,7 @@ class SensorConnectionService : Service(), BleCaptureListener, com.essensor.capt
     private lateinit var store: SleepStore
     private lateinit var rawDir: java.io.File
     private lateinit var rawRecorder: com.essensor.capture.recording.RawRecorder
+    private var rawListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
     private lateinit var core: CoreWorker
     private val coreThread = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "essensor-core") }
     private lateinit var stageScheduler: StageScheduler
@@ -209,10 +211,18 @@ class SensorConnectionService : Service(), BleCaptureListener, com.essensor.capt
             known.address?.let { client.rememberSensor(it, known.displayName) }
         }
         store = SleepStore.get(applicationContext)
-        // Development tool: the raw signal of every night, to tune the beat
-        // detector offline. To remove or make optional before the first release.
-        rawDir = java.io.File(getExternalFilesDir(null) ?: filesDir, "raw")
+        // The raw signal, for offline analysis: only with the switch in
+        // Settings on (off by default, it takes about 3 MB an hour).
+        rawDir = RawSignalPrefs.dir(this)
         rawRecorder = com.essensor.capture.recording.RawRecorder(rawDir)
+        rawRecorder.setEnabled(RawSignalPrefs.isEnabled(this))
+        rawListener = RawSignalPrefs.listen(this) { on ->
+            try {
+                rawRecorder.setEnabled(on)
+            } catch (e: java.io.IOException) {
+                Log.e(TAG, "raw recording close failed", e)
+            }
+        }
         core = CoreWorker(NativeCore.Jni, coreThread, { scope.launch { it.run() } }, ::onCoreReading)
         // Null when the model's assets cannot be loaded: recording goes on
         // without stages rather than taking the service down.
@@ -270,11 +280,8 @@ class SensorConnectionService : Service(), BleCaptureListener, com.essensor.capt
         client.disconnect()
         core.close()
         coreThread.shutdown()
-        try {
-            rawRecorder.close()
-        } catch (e: java.io.IOException) {
-            Log.e(TAG, "raw recording close failed", e)
-        }
+        rawListener?.let { RawSignalPrefs.unlisten(this, it) }
+        closeRaw()
         super.onDestroy()
     }
 
@@ -421,6 +428,14 @@ class SensorConnectionService : Service(), BleCaptureListener, com.essensor.capt
 
     override fun onFirmware(version: String) {
         linkTracker.firmware(version, System.currentTimeMillis())
+    }
+
+    private fun closeRaw() {
+        try {
+            rawRecorder.close()
+        } catch (e: java.io.IOException) {
+            Log.e(TAG, "raw recording close failed", e)
+        }
     }
 
     override fun onFrame(timestampMs: Long, data: ByteArray) {

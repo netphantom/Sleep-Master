@@ -215,6 +215,11 @@
     <string name="settings_group_night">La nuit</string>
     <string name="settings_group_app">App</string>
     <string name="settings_local_data">Tes données restent uniquement sur ce téléphone</string>
+    <string name="settings_group_advanced">Avancé</string>
+    <string name="settings_raw_signal_title">Enregistrer le signal brut</string>
+    <string name="settings_raw_signal_warning">Enregistre le signal du capteur tel qu\'il arrive, pour des analyses techniques. Il occupe environ 3 Mo par heure de surveillance (environ 30 Mo par nuit) et les enregistrements des 30 dernières nuits sont conservés : jusqu\'à environ 1 Go. Les fichiers sont déjà compressés.</string>
+    <string name="settings_raw_signal_used">Espace occupé : %1$s</string>
+    <string name="settings_raw_signal_delete">Supprimer</string>
     <string name="onboarding_sensor_title">Trouvons ton capteur</string>
     <string name="onboarding_check_bluetooth">Autorisation Bluetooth</string>
     <string name="onboarding_check_notifications">Autorisation des notifications</string>

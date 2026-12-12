@@ -6,7 +6,7 @@ import java.io.Writer
 import java.util.zip.GZIPOutputStream
 
 /**
- * Development tool: writes every BLE notification as received, before any
+ * Optional (a switch in Settings): writes every BLE notification as received, before any
  * decoding, as "arrivalMs,hex" lines (the CaptureLogger format the research
  * tools read), one gzip file per UTC hour and per recorder in [dir]:
  * `raw_<hourStartMs>_<firstWriteMs>.csv.gz`. Never appended to, since a
@@ -22,9 +22,18 @@ class RawRecorder(private val dir: File, private val flushEveryMs: Long = 60_000
     private var hourStartMs = -1L
     private var out: Writer? = null
     private var lastFlushMs = 0L
+    private var enabled = false
+
+    /** Off: [write] drops everything, and the file being written is closed. */
+    @Synchronized
+    fun setEnabled(on: Boolean) {
+        enabled = on
+        if (!on) close()
+    }
 
     @Synchronized
     fun write(timestampMs: Long, data: ByteArray) {
+        if (!enabled) return
         val hour = timestampMs - Math.floorMod(timestampMs, RawRetention.HOUR_MS)
         if (hour != hourStartMs || out == null) {
             close()

@@ -81,6 +81,9 @@ fun SettingsScreen(
             }
         }
 
+        SectionTitle(stringResource(R.string.settings_group_advanced))
+        RawSignalCard()
+
         Spacer(Modifier.height(12.dp))
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(stringResource(R.string.app_name), fontWeight = FontWeight.SemiBold)

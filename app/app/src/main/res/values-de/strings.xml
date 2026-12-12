@@ -215,6 +215,11 @@
     <string name="settings_group_night">Die Nacht</string>
     <string name="settings_group_app">App</string>
     <string name="settings_local_data">Deine Daten bleiben nur auf diesem Telefon</string>
+    <string name="settings_group_advanced">Erweitert</string>
+    <string name="settings_raw_signal_title">Rohsignal aufzeichnen</string>
+    <string name="settings_raw_signal_warning">Speichert das Sensorsignal so, wie es ankommt, für technische Analysen. Es belegt etwa 3 MB pro Stunde Überwachung (rund 30 MB pro Nacht), und die Aufzeichnungen der letzten 30 Nächte werden behalten: bis zu etwa 1 GB. Die Dateien sind bereits komprimiert.</string>
+    <string name="settings_raw_signal_used">Belegter Speicher: %1$s</string>
+    <string name="settings_raw_signal_delete">Löschen</string>
     <string name="onboarding_sensor_title">Suchen wir deinen Sensor</string>
     <string name="onboarding_check_bluetooth">Bluetooth-Berechtigung</string>
     <string name="onboarding_check_notifications">Benachrichtigungs-Berechtigung</string>

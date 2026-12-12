@@ -215,6 +215,11 @@
     <string name="settings_group_night">La notte</string>
     <string name="settings_group_app">App</string>
     <string name="settings_local_data">I tuoi dati restano solo su questo telefono</string>
+    <string name="settings_group_advanced">Avanzate</string>
+    <string name="settings_raw_signal_title">Registra il segnale grezzo</string>
+    <string name="settings_raw_signal_warning">Salva il segnale del sensore così come arriva, per analisi tecniche. Occupa circa 3 MB per ora di monitoraggio (circa 30 MB a notte) e si conservano le registrazioni delle ultime 30 notti: fino a circa 1 GB. I file sono già compressi.</string>
+    <string name="settings_raw_signal_used">Spazio occupato: %1$s</string>
+    <string name="settings_raw_signal_delete">Elimina</string>
     <string name="onboarding_sensor_title">Troviamo il sensore</string>
     <string name="onboarding_check_bluetooth">Permesso Bluetooth</string>
     <string name="onboarding_check_notifications">Permesso notifiche</string>

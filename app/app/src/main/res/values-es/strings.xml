@@ -215,6 +215,11 @@
     <string name="settings_group_night">La noche</string>
     <string name="settings_group_app">App</string>
     <string name="settings_local_data">Tus datos se quedan solo en este teléfono</string>
+    <string name="settings_group_advanced">Avanzado</string>
+    <string name="settings_raw_signal_title">Grabar la señal en bruto</string>
+    <string name="settings_raw_signal_warning">Guarda la señal del sensor tal como llega, para análisis técnicos. Ocupa unos 3 MB por hora de monitorización (unos 30 MB por noche) y se conservan las grabaciones de las últimas 30 noches: hasta 1 GB aproximadamente. Los archivos ya están comprimidos.</string>
+    <string name="settings_raw_signal_used">Espacio ocupado: %1$s</string>
+    <string name="settings_raw_signal_delete">Eliminar</string>
     <string name="onboarding_sensor_title">Busquemos tu sensor</string>
     <string name="onboarding_check_bluetooth">Permiso de Bluetooth</string>
     <string name="onboarding_check_notifications">Permiso de notificaciones</string>
