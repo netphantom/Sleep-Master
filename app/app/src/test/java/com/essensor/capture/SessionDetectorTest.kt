@@ -279,4 +279,48 @@ class SessionDetectorTest {
         detector.onReading(reading(timestampMs = 60_000L * 35, movementActive = false, heartRateReliable = true))
         assertEquals(listOf(60_000L * 15), startEvents)
     }
+    @Test
+    fun `a turn of a minute or two does not cut the breathing run the session starts with`() {
+        // Night of 11 Dec: breathing read from 22:24, two unreliable readings
+        // while turning at 22:38-39, the edge at 22:40 opened the session
+        // there instead of at 22:24.
+        val detector = newDetector()
+        for (i in 0..13) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, heartRateReliable = true, respRateReliable = true))
+        }
+        detector.onReading(reading(timestampMs = 60_000L * 14, movementActive = true))
+        detector.onReading(reading(timestampMs = 60_000L * 15, movementActive = true))
+        for (i in 16..26) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, heartRateReliable = true, respRateReliable = true))
+        }
+        assertEquals(listOf(0L), startEvents)
+    }
+
+    @Test
+    fun `more than 3 minutes without breathing ends the run the session could start with`() {
+        val detector = newDetector()
+        for (i in 0..5) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, respRateReliable = true))
+        }
+        for (i in 6..10) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true))
+        }
+        for (i in 11..21) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, respRateReliable = true))
+        }
+        assertEquals(listOf(60_000L * 11), startEvents)
+    }
+
+    @Test
+    fun `stray heart readings before lying down do not date the session back`() {
+        val detector = newDetector()
+        // Empty bed: the heart channel reliable every other minute, no breathing.
+        for (i in 0..13) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, heartRateReliable = i % 2 == 0))
+        }
+        for (i in 14..24) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false, respRateReliable = true))
+        }
+        assertEquals(listOf(60_000L * 14), startEvents)
+    }
 }

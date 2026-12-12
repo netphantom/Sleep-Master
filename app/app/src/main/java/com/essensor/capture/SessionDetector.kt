@@ -30,6 +30,12 @@ package com.essensor.capture
  * or whose movement fell between two 60 s samples. Longer than the debounce,
  * so it stays the fallback for noise that only looks plausible.
  *
+ * A session opened by an edge starts no later than the breathing run it
+ * came in: a turn of a minute or two while settling makes a couple of
+ * readings unreliable, and must not push the start past it. Only breathing
+ * bridges such a break (never reliable on an empty bed), and at most
+ * [MAX_RUN_GAP_MS] without it.
+ *
  * After [reset] (the user's Stop: "I'm up") neither way opens a session
  * until the bed has been empty for the debounce, without reliable breathing:
  * dozing after Stop still turns over and still breathes, and must not
@@ -68,6 +74,10 @@ class SessionDetector(
 
     private var lastReadingMs: Long? = null
 
+    /** First reading of the current breathing run, bridging breaks up to [MAX_RUN_GAP_MS]. */
+    private var breathingRunStartMs: Long? = null
+    private var lastBreathingMs: Long? = null
+
     /** Forgets any session or candidate: the caller closed the session itself. */
     fun reset() {
         state = State.IDLE
@@ -76,6 +86,8 @@ class SessionDetector(
         armed = false
         absentRunStartMs = null
         lastReadingMs = null
+        breathingRunStartMs = null
+        lastBreathingMs = null
     }
 
     fun onReading(reading: SleepReading) {
@@ -93,7 +105,11 @@ class SessionDetector(
         } else {
             plausibleRunStartMs = null
         }
+        val sinceBreathing = lastBreathingMs?.let { reading.timestampMs - it }
+        if (sinceBreathing == null || sinceBreathing > MAX_RUN_GAP_MS) breathingRunStartMs = null
         if (present) {
+            if (breathingRunStartMs == null) breathingRunStartMs = reading.timestampMs
+            lastBreathingMs = reading.timestampMs
             absentRunStartMs = null
         } else {
             val absentSince = absentRunStartMs ?: reading.timestampMs.also { absentRunStartMs = it }
@@ -122,8 +138,7 @@ class SessionDetector(
                 } else if (reading.timestampMs - candidateWindowStartMs >= debounceMs) {
                     // From the start of the plausible run the edge came in, so
                     // an early turn does not start the session later than none.
-                    val runStart = plausibleRunStartMs
-                    sessionStartMs = if (runStart != null) minOf(runStart, candidateWindowStartMs) else candidateWindowStartMs
+                    sessionStartMs = listOfNotNull(plausibleRunStartMs, breathingRunStartMs, candidateWindowStartMs).min()
                     lastTriggerMs = reading.timestampMs
                     state = State.ACTIVE
                     onSessionStarted(sessionStartMs)
