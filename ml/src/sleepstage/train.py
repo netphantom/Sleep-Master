@@ -304,6 +304,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--hidden-units", type=int, default=64)
     parser.add_argument("--limit", type=int, default=0, help="use at most N subjects (0 = all)")
     parser.add_argument("--seed", type=int, default=20260807)
+    parser.add_argument(
+        "--split-seed",
+        type=int,
+        default=None,
+        help="seed of the train/val/test split (default: --seed); fix it to train ensemble members on one split",
+    )
     parser.add_argument("--no-noise", action="store_true", help="skip the calibrated hardware-noise injection")
     parser.add_argument(
         "--class-weight",
@@ -568,7 +574,7 @@ def main(argv: list[str] | None = None) -> int:
             extra = trim_to_sleep_period(extra, args.sleep_period_margin)
         print(f"extra training nights: {extra['subject_id'].nunique()} ({len(extra)} epochs)")
     prepared = _prepare(
-        frame.everything, args.seed, frame.subject_count, per_night_columns, extra, args.sleep_period_margin
+        frame.everything, args.seed if args.split_seed is None else args.split_seed, frame.subject_count, per_night_columns, extra, args.sleep_period_margin
     )
     if prepared is None:
         return 1

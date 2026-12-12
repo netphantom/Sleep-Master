@@ -234,7 +234,7 @@ class SensorConnectionService : Service(), BleCaptureListener, com.essensor.capt
                     val night = nightOf(startMs, java.time.ZoneId.systemDefault()).toEpochDay()
                     store.use { preSleepNoteDao().getByDay(night) }?.pets == true
                 },
-            ) { LiteRtStageClassifier.fromAssets(assets) }
+            ) { LiteRtStageClassifier.ensembleFromAssets(assets) }
         } catch (e: Exception) {
             Log.e(TAG, "sleep stage model unavailable, stages disabled", e)
             null

@@ -33,7 +33,9 @@ class LiteRtGoldenTest {
 
         val goldenOrder = golden.getJSONArray("feature_order")
         assertEquals(spec.featureOrder, (0 until goldenOrder.length()).map { goldenOrder.getString(it) })
-        assertEquals(spec.modelVersion, golden.getString("model_version"))
+        // No version check: the app's version names the whole ensemble, the
+        // golden only its first model (model_step.tflite), which the
+        // probabilities below check directly.
 
         val rawRows = golden.getJSONArray("inputs_raw")
         // The golden rows are one night: the same per-night step as training.

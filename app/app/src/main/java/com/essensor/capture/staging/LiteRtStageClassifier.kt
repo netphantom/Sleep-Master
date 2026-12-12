@@ -48,8 +48,31 @@ class LiteRtStageClassifier(modelBuffer: ByteBuffer) : StageClassifier {
     override fun close() = interpreter.close()
 
     companion object {
-        fun fromAssets(assets: AssetManager): LiteRtStageClassifier {
-            val bytes = assets.open("$ASSET_DIR/model_step.tflite").use { it.readBytes() }
+        private val MEMBER = Regex("""model_step(_\d+)?\.tflite""")
+
+        /** The first model only (model_step.tflite): the one golden.json was written from. */
+        fun fromAssets(assets: AssetManager): LiteRtStageClassifier = fromAsset(assets, "model_step.tflite")
+
+        /**
+         * Every shipped model (model_step.tflite, model_step_1.tflite, ...),
+         * averaged when there is more than one. They share the one
+         * normalization_stats.json, so they must come from one split.
+         */
+        fun ensembleFromAssets(assets: AssetManager): StageClassifier {
+            val names = assets.list(ASSET_DIR).orEmpty().filter { MEMBER.matches(it) }.sorted()
+            require(names.isNotEmpty()) { "no model_step*.tflite in assets/$ASSET_DIR" }
+            val members = mutableListOf<LiteRtStageClassifier>()
+            try {
+                names.forEach { members += fromAsset(assets, it) }
+            } catch (t: Throwable) {
+                members.forEach { it.close() }
+                throw t
+            }
+            return members.singleOrNull() ?: EnsembleStageClassifier(members)
+        }
+
+        private fun fromAsset(assets: AssetManager, name: String): LiteRtStageClassifier {
+            val bytes = assets.open("$ASSET_DIR/$name").use { it.readBytes() }
             val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
             buffer.put(bytes).rewind()
             return LiteRtStageClassifier(buffer)
