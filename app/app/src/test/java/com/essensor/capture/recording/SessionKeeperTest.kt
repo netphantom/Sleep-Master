@@ -52,8 +52,20 @@ class SessionKeeperTest {
     private val sessions = MemorySessionDao()
     private val closed = mutableListOf<Pair<Long, Long>>()
 
-    private fun TestScope.keeper(dao: MemorySessionDao = sessions, readings: SleepReadingDao? = null) =
-        SessionKeeper(FakeSleepDb(FakeDaos(sessions = dao, readings = readings)), this, { block -> launch { block() } }) { s, e -> closed += s to e }
+    private class MemoryStop(var stoppedAtMs: Long? = null) : StopMemory {
+        override fun load() = stoppedAtMs
+        override fun save(stoppedAtMs: Long?) { this.stoppedAtMs = stoppedAtMs }
+    }
+
+    private fun TestScope.keeper(
+        dao: MemorySessionDao = sessions,
+        readings: SleepReadingDao? = null,
+        stop: StopMemory? = null,
+        nowMs: Long = 0L,
+    ) = SessionKeeper(
+        FakeSleepDb(FakeDaos(sessions = dao, readings = readings)), this, { block -> launch { block() } },
+        stopMemory = stop, clock = { nowMs },
+    ) { s, e -> closed += s to e }
 
     private fun reading(t: Long, plausible: Boolean) =
         SleepReading(timestampMs = t, heartRateBpm = 60.0, heartRateReliable = plausible, respRateBpm = 14.0, respRateReliable = false, movementActive = true)
@@ -119,5 +131,42 @@ class SessionKeeperTest {
         val k = keeper(readings = LastPlausibleDao(lastMs = 50_000L))
         k.recoverOrphans(serviceStartMs = 100_000L)
         assertEquals(listOf(1L to 50_000L), sessions.closes)
+    }
+
+    @Test
+    fun userStopIsRememberedAcrossARestart() = runTest {
+        val stop = MemoryStop()
+        val k = keeper(stop = stop)
+        k.confirm()
+        advanceUntilIdle()
+        k.endNow(700_000L, userStop = true)
+        assertEquals(700_000L, stop.stoppedAtMs)
+        // A new service: still in bed, nothing opens.
+        val k2 = keeper(stop = stop, nowMs = 800_000L)
+        k2.onReading(reading(800_000L, plausible = false).copy(movementActive = false))
+        for (i in 1..25) k2.onReading(reading(800_000L + 60_000L * i, plausible = true).copy(respRateReliable = true))
+        advanceUntilIdle()
+        assertEquals(1, sessions.rows.size)
+        assertEquals(700_000L, stop.stoppedAtMs)
+    }
+
+    @Test
+    fun aStopOlderThanTheMemoryIsForgotten() = runTest {
+        val stop = MemoryStop(stoppedAtMs = 0L)
+        val k = keeper(stop = stop, nowMs = SessionKeeper.STOP_MEMORY_MS + 1)
+        k.confirm()
+        advanceUntilIdle()
+        assertEquals(1, sessions.rows.size)
+        assertNull(stop.stoppedAtMs)
+    }
+
+    @Test
+    fun anEndThatIsNotTheUsersStopIsNotRemembered() = runTest {
+        val stop = MemoryStop()
+        val k = keeper(stop = stop)
+        k.confirm()
+        advanceUntilIdle()
+        k.endNow(700_000L)
+        assertNull(stop.stoppedAtMs)
     }
 }

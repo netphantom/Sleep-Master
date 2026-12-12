@@ -10,6 +10,12 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 
+/** Where the user's last Stop is kept across service restarts (null: none pending). */
+interface StopMemory {
+    fun load(): Long?
+    fun save(stoppedAtMs: Long?)
+}
+
 /**
  * The session rows: opened and closed by [SessionDetector] from the 60 s
  * readings, closed now by "I'm up" or by the silence watchdog ([endNow]).
@@ -24,21 +30,40 @@ class SessionKeeper(
     private val db: SleepDb,
     private val scope: CoroutineScope,
     private val launchFinal: (suspend () -> Unit) -> Job,
+    private val stopMemory: StopMemory? = null,
+    clock: () -> Long = System::currentTimeMillis,
     private val onClosed: suspend (startMs: Long, endMs: Long) -> Unit,
 ) {
+    companion object {
+        /** A remembered Stop older than this no longer holds sessions back. */
+        const val STOP_MEMORY_MS = 12 * 60 * 60 * 1000L
+    }
+
     private class Open(val startMs: Long, val id: Deferred<Long>)
 
     private var open: Open? = null
     private val detector = SessionDetector(
         onSessionStarted = ::opened,
         onSessionEnded = { _, endMs -> closeOpen(endMs) },
+        onRearmed = { stopMemory?.save(null) },
     )
+
+    init {
+        stopMemory?.load()?.let { stoppedAt ->
+            if (clock() - stoppedAt < STOP_MEMORY_MS) detector.disarm() else stopMemory.save(null)
+        }
+    }
 
     fun onReading(reading: SleepReading) = detector.onReading(reading)
 
-    /** Ends the session this keeper opened, if any; the detector starts again from idle. */
-    fun endNow(endMs: Long) {
+    /**
+     * Ends the session this keeper opened, if any; the detector starts again
+     * from idle. [userStop]: the user's "I'm up", remembered so a restart of
+     * the service does not let staying in bed open a new session.
+     */
+    fun endNow(endMs: Long, userStop: Boolean = false) {
         detector.reset()
+        if (userStop) stopMemory?.save(endMs)
         closeOpen(endMs)
     }
 

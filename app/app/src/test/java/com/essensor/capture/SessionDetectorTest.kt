@@ -323,4 +323,27 @@ class SessionDetectorTest {
         }
         assertEquals(listOf(60_000L * 14), startEvents)
     }
+    @Test
+    fun `a detector disarmed at start opens nothing until the bed was empty for the debounce`() {
+        var rearmed = 0
+        val detector = SessionDetector(
+            onSessionStarted = { startEvents.add(it) },
+            onSessionEnded = { s, e -> endEvents.add(s to e) },
+            onRearmed = { rearmed++ },
+        )
+        detector.disarm()
+        // Still in bed after a Stop the service forgot: breathing all along.
+        for (i in 0..30) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = i % 2 == 0, respRateReliable = true))
+        }
+        assertTrue(startEvents.isEmpty())
+        assertEquals(0, rearmed)
+        // Up for ten minutes: rearmed once, then a new night opens.
+        for (i in 31..41) detector.onReading(reading(timestampMs = 60_000L * i, movementActive = false))
+        assertEquals(1, rearmed)
+        for (i in 42..52) {
+            detector.onReading(reading(timestampMs = 60_000L * i, movementActive = true, respRateReliable = true))
+        }
+        assertEquals(listOf(60_000L * 42), startEvents)
+    }
 }

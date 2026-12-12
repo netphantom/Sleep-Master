@@ -137,6 +137,9 @@ class BleGattClient(private val context: Context, private val listener: BleCaptu
         val known = lastFound
         if (reconnect && known != null) {
             val (address, name) = known
+            // The name is no weaker than the address: an ES-Sensor advertises
+            // as "ES-Sensor_" plus its address's last three bytes, so another
+            // sensor nearby does not share it.
             return listOfNotNull(
                 ScanFilter.Builder().setDeviceAddress(address).build(),
                 name?.let { ScanFilter.Builder().setDeviceName(it).build() },

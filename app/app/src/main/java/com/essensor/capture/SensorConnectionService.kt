@@ -240,7 +240,11 @@ class SensorConnectionService : Service(), BleCaptureListener, com.essensor.capt
             null
         }
         stageScheduler = StageScheduler(stageEngine, store, finalScope, System::currentTimeMillis) { what, e -> Log.e(TAG, what, e) }
-        sessionKeeper = SessionKeeper(store, scope, stageScheduler::trackFinal, stageScheduler::recomputeFinal)
+        sessionKeeper = SessionKeeper(
+            store, scope, stageScheduler::trackFinal,
+            stopMemory = com.essensor.capture.recording.PrefsStopMemory(this),
+            onClosed = stageScheduler::recomputeFinal,
+        )
         readingRecorder = ReadingRecorder(store, scope, System::currentTimeMillis, ::currentReading, sessionKeeper::onReading)
         epochRecorder = EpochRecorder(store, scope, System::currentTimeMillis, ::currentReading) { endMs ->
             core.computeHrv(endMs)
@@ -331,7 +335,7 @@ class SensorConnectionService : Service(), BleCaptureListener, com.essensor.capt
      * detector starts from IDLE, so the next session needs a fresh start.
      */
     fun endSession() {
-        sessionKeeper.endNow(System.currentTimeMillis())
+        sessionKeeper.endNow(System.currentTimeMillis(), userStop = true)
     }
 
     /**

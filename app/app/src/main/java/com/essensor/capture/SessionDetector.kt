@@ -46,6 +46,8 @@ class SessionDetector(
     private val sustainedStartMs: Long = DEFAULT_SUSTAINED_START_MS,
     private val onSessionStarted: (startMs: Long) -> Unit,
     private val onSessionEnded: (startMs: Long, endMs: Long) -> Unit,
+    /** Called when a [reset] or [disarm] wears off: the bed was empty for the debounce. */
+    private val onRearmed: () -> Unit = {},
 ) {
     companion object {
         const val DEFAULT_DEBOUNCE_MS = 10 * 60 * 1000L
@@ -90,6 +92,15 @@ class SessionDetector(
         lastBreathingMs = null
     }
 
+    /**
+     * As after a [reset], for a fresh detector: the user's Stop survived a
+     * restart of the service, so staying in bed must not open a session.
+     */
+    fun disarm() {
+        armed = false
+        absentRunStartMs = null
+    }
+
     fun onReading(reading: SleepReading) {
         val movementChanged = previousMovementActive != null && previousMovementActive != reading.movementActive
         previousMovementActive = reading.movementActive
@@ -118,6 +129,7 @@ class SessionDetector(
                 // A plausible run (heart only) going on now spans the empty
                 // bed: it must not date a new session back into it.
                 plausibleRunStartMs = null
+                onRearmed()
             }
         }
 
