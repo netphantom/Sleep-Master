@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="meta.title">SleepMaster: a private sleep tracker for contactless sensors</title>
+<meta name="description" data-i18n-content="meta.desc" content="SleepMaster reads a contactless under-mattress sensor and shows your sleep, stages, heart rate and breathing. Everything stays on your Android phone. Free and open source.">
+<meta property="og:title" content="SleepMaster">
+<meta property="og:description" content="Go to bed. Wake up to your night. A private, offline sleep tracker for Android.">
+<meta property="og:image" content="assets/icon/icon-512.png">
+<link rel="icon" href="assets/icon/icon-512.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300..600,100&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --dusk: #2b2758;       /* top of the night sky */
+    --night: #17142f;      /* page ground */
+    --deepest: #0f0c22;    /* the darkest hour */
+    --mist: #e7e3f7;       /* text */
+    --haze: #a9a3c9;       /* secondary text */
+    --lavender: #9d8cff;   /* app accent, light sleep */
+    --indigo: #5446d6;     /* deep sleep */
+    --rem: #5fcbb2;        /* REM */
+    --awake: #f6b56b;      /* awake, dawn */
+    --line: rgba(231, 227, 247, .14);
+
+    --serif: "Fraunces", Georgia, serif;
+    --sans: "Atkinson Hyperlegible", system-ui, sans-serif;
+
+    --step--1: .875rem;
+    --step-0: 1.0625rem;
+    --step-1: 1.3rem;
+    --step-2: 1.75rem;
+    --step-3: clamp(2rem, 4vw, 2.75rem);
+    --step-4: clamp(2.4rem, 5vw, 4.1rem);
+
+    --wrap: 72rem;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    color: var(--mist);
+    font: 400 var(--step-0)/1.6 var(--sans);
+    /* the page itself is a night: dusk at the top, darkest in the middle, dawn at the end */
+    background:
+      linear-gradient(180deg, var(--dusk) 0, var(--night) 70vh, var(--deepest) 55%, var(--night) 85%, #3a2a4a 100%);
+    background-color: var(--night);
+    -webkit-font-smoothing: antialiased;
+  }
+  img { max-width: 100%; display: block; }
+  a { color: var(--mist); text-decoration-color: var(--lavender); text-underline-offset: .2em; }
+  a:hover { color: #fff; }
+  :focus-visible { outline: 2px solid var(--awake); outline-offset: 3px; border-radius: 4px; }
+
+  .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 1.5rem; }
+
+  h1, h2, h3 {
+    font-family: var(--serif);
+    font-variation-settings: "SOFT" 100;
+    font-weight: 400;
+    line-height: 1.08;
+    letter-spacing: -.01em;
+    margin: 0;
+  }
+  h2 { font-size: var(--step-3); max-width: 18ch; }
+  h3 { font-size: var(--step-1); font-weight: 500; line-height: 1.25; }
+  p { margin: 0; max-width: 62ch; }
+  .lede { color: var(--haze); font-size: var(--step-1); line-height: 1.5; }
+
+  /* ---------- stars ---------- */
+  .sky { position: absolute; inset: 0 0 auto 0; height: 110vh; overflow: hidden; pointer-events: none; z-index: 0; }
+  .sky i {
+    position: absolute; width: 2px; height: 2px; border-radius: 50%;
+    background: #fff; opacity: .5;
+    animation: twinkle var(--d, 6s) ease-in-out infinite var(--delay, 0s);
+  }
+  @keyframes twinkle { 50% { opacity: .08; } }
+
+  /* ---------- header ---------- */
+  header.top { position: relative; z-index: 2; }
+  .top .wrap { display: flex; align-items: center; justify-content: space-between; padding-top: 1.25rem; padding-bottom: 1.25rem; }
+  .brand { display: flex; align-items: center; gap: .7rem; text-decoration: none; font-family: var(--serif); font-size: var(--step-1); }
+  .brand img { width: 40px; height: 40px; border-radius: 10px; }
+  .top nav { display: flex; gap: 1.5rem; font-size: var(--step--1); }
+  .top nav a { text-decoration: none; color: var(--haze); }
+  .top nav a:hover { color: var(--mist); }
+  .top nav { align-items: center; }
+  .lang select {
+    appearance: none; background: transparent; color: var(--mist);
+    border: 1px solid var(--line); border-radius: 999px;
+    padding: .35rem 1.9rem .35rem .8rem; font: inherit; cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%23a9a3c9' stroke-width='1.5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right .6rem center; background-size: .75rem;
+  }
+  .lang select option { background: var(--night); color: var(--mist); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* ---------- hero ---------- */
+  .hero { position: relative; z-index: 1; padding: 1.5rem 0 0; }
+  .hero-grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 3rem; align-items: center; }
+  .hero h1 { font-size: var(--step-4); font-weight: 350; max-width: 14ch; }
+  .hero h1 span { display: block; color: var(--haze); }
+  .hero .lede { margin-top: 1.5rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 2rem; }
+  .btn {
+    display: inline-flex; align-items: center; gap: .55rem;
+    padding: .85rem 1.4rem; border-radius: 999px;
+    font: 700 var(--step-0)/1 var(--sans); text-decoration: none;
+    transition: transform .15s ease, background-color .15s ease;
+  }
+  .btn svg { width: 1.1em; height: 1.1em; }
+  .btn-primary { background: var(--lavender); color: var(--deepest); }
+  .btn-primary:hover { background: #b3a6ff; color: var(--deepest); transform: translateY(-1px); }
+  .btn-ghost { border: 1px solid var(--line); color: var(--mist); }
+  .btn-ghost:hover { background: rgba(255,255,255,.06); }
+  .fine { margin-top: 1rem; font-size: var(--step--1); color: var(--haze); }
+
+  .phone {
+    position: relative;
+    border-radius: 2.2rem;
+    padding: .55rem;
+    background: linear-gradient(160deg, #3a3670, #1a1738);
+    box-shadow: 0 40px 80px -30px rgba(5, 3, 20, .9), inset 0 0 0 1px rgba(255,255,255,.08);
+  }
+  .phone img { border-radius: 1.7rem; width: 100%; height: auto; aspect-ratio: 400 / 833; }
+  .hero .phone { max-width: 270px; margin-left: auto; margin-right: 2rem; transform: rotate(2.5deg); }
+
+  /* ---------- the night (hero hypnogram) ---------- */
+  .night {
+    position: relative; z-index: 1;
+    margin-top: 3rem; padding: 1.75rem 0 2rem;
+    border-top: 1px solid var(--line);
+  }
+  .night-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap; }
+  .clock { font-family: var(--serif); font-size: var(--step-3); font-variant-numeric: tabular-nums; line-height: 1; }
+  .clock small { display: block; font-family: var(--sans); font-size: var(--step--1); color: var(--haze); margin-top: .4rem; }
+  .score { display: flex; align-items: center; gap: .9rem; }
+  .score svg { width: 64px; height: 64px; transform: rotate(-90deg); }
+  .score .track { stroke: var(--line); }
+  .score .fill { stroke: var(--rem); stroke-linecap: round; stroke-dasharray: 163.4; stroke-dashoffset: 163.4; transition: stroke-dashoffset 1.4s cubic-bezier(.2,.7,.2,1); }
+  .score b { font-family: var(--serif); font-weight: 500; font-size: var(--step-2); display: block; line-height: 1; }
+  .score span { font-size: var(--step--1); color: var(--haze); }
+  .score .num { min-width: 2ch; }
+
+  .hypno { width: 100%; height: 150px; margin-top: 1.5rem; display: block; overflow: visible; }
+  .hypno .grid line { stroke: var(--line); stroke-dasharray: 2 5; }
+  .hours { position: relative; height: 1.4em; margin-top: .4rem; font-size: .75rem; color: var(--haze); font-variant-numeric: tabular-nums; }
+  .hours span { position: absolute; transform: translateX(-50%); }
+  @media (max-width: 600px) { .hours span:nth-child(even) { display: none; } }
+  .hypno .cursor { stroke: var(--awake); stroke-width: 1.5; }
+  .legend { display: flex; flex-wrap: wrap; gap: 1.25rem; margin-top: 1rem; font-size: var(--step--1); color: var(--haze); }
+  .legend i { display: inline-block; width: .7em; height: .7em; border-radius: 3px; margin-right: .45em; vertical-align: -.02em; }
+
+  /* ---------- sections ---------- */
+  section { position: relative; z-index: 1; padding: 5.5rem 0; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 4rem; align-items: center; }
+  .split p + p { margin-top: 1rem; }
+  .split h2 + p { margin-top: 1.5rem; }
+
+  /* sensor: signal under the mattress */
+  .bed { position: relative; }
+  .bed svg { width: 100%; height: auto; display: block; }
+  .bed .mattress { fill: rgba(157, 140, 255, .08); stroke: var(--line); }
+  .bed .pad { fill: rgba(95, 203, 178, .18); stroke: var(--rem); stroke-width: 1; }
+  .bed .wave { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .bed .breath { stroke: var(--rem); }
+  .bed .beat { stroke: var(--lavender); }
+  .bed .pillow { fill: rgba(231, 227, 247, .1); }
+  .bed .sleeper { fill: #4a4290; }
+  .bed .chest { transform-box: fill-box; transform-origin: 50% 100%; animation: breathe 4.3s ease-in-out infinite; }
+  @keyframes breathe { 50% { transform: scaleY(1.12); } }
+  .bed .ripple { fill: none; stroke: var(--rem); stroke-width: 1.2; opacity: 0; transform-box: fill-box; transform-origin: center; animation: ripple 4.3s ease-out infinite; }
+  .bed .ripple.r2 { animation-delay: 2.15s; }
+  @keyframes ripple { 0% { opacity: .7; transform: scale(.6); } 100% { opacity: 0; transform: scale(5); } }
+  .bed .tag { fill: var(--haze); font: 400 13px var(--sans); }
+  .bed .val { fill: var(--mist); font: 500 22px var(--serif); }
+
+  /* a night, in order */
+  .steps { list-style: none; margin: 4rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 3rem; counter-reset: step; }
+  .steps li { counter-increment: step; }
+  .steps .phone { max-width: 260px; margin-bottom: 2rem; }
+  .steps li:nth-child(2) .phone { transform: translateY(-1.5rem); }
+  .steps h3::before {
+    content: counter(step);
+    display: inline-grid; place-items: center;
+    width: 1.8rem; height: 1.8rem; margin-right: .6rem;
+    border-radius: 50%; border: 1px solid var(--lavender);
+    font: 700 var(--step--1)/1 var(--sans); color: var(--lavender);
+    vertical-align: .15em;
+  }
+  .steps p { margin-top: .6rem; color: var(--haze); }
+  .when { display: block; font-size: var(--step--1); color: var(--awake); margin-bottom: .5rem; }
+
+  /* what you get */
+  .features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2.5rem 4rem; margin-top: 3.5rem; }
+  .features div { padding-top: 1.25rem; border-top: 1px solid var(--line); }
+  .features h3 { display: flex; align-items: center; gap: .7rem; }
+  .features h3 svg { width: 1.4rem; height: 1.4rem; flex: none; stroke: var(--lavender); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .features p { margin-top: .5rem; color: var(--haze); }
+  .langs { margin-top: 3rem; color: var(--haze); }
+
+  /* gallery */
+  .gallery-wrap { margin-top: 3rem; }
+  .gallery {
+    display: flex; gap: 1.75rem; overflow-x: auto; scroll-snap-type: x mandatory;
+    padding: 2rem max(1.5rem, calc((100vw - var(--wrap)) / 2 + 1.5rem)) 2.5rem;
+    scrollbar-color: var(--indigo) transparent;
+  }
+  .gallery figure { margin: 0; flex: 0 0 230px; scroll-snap-align: center; }
+  .gallery .phone { transition: transform .35s cubic-bezier(.2,.7,.2,1); }
+  .gallery figure:hover .phone, .gallery figure:focus-within .phone { transform: translateY(-10px); }
+  .gallery figcaption { margin-top: 1rem; font-size: var(--step--1); color: var(--haze); }
+  .gallery figcaption b { display: block; color: var(--mist); font-weight: 700; }
+
+  /* privacy */
+  .privacy { text-align: left; }
+  .privacy blockquote {
+    margin: 0; font-family: var(--serif); font-variation-settings: "SOFT" 100;
+    font-weight: 300; font-size: clamp(1.9rem, 4.2vw, 3.4rem); line-height: 1.15; max-width: 20ch;
+  }
+  .privacy ul { list-style: none; padding: 0; margin: 3rem 0 0; display: flex; flex-wrap: wrap; gap: .75rem; }
+  .privacy li { padding: .5rem 1rem; border: 1px solid var(--line); border-radius: 999px; color: var(--haze); font-size: var(--step--1); }
+
+  /* install */
+  .install-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4rem; margin-top: 3rem; }
+  .install-grid h3 { margin-bottom: 1rem; }
+  .install-grid ul, .install-grid ol { margin: 0; padding-left: 1.2rem; color: var(--haze); }
+  .install-grid li + li { margin-top: .7rem; }
+  .install-grid li::marker { color: var(--lavender); }
+  .install-grid strong { color: var(--mist); }
+
+  /* developers */
+  .dev pre {
+    margin: 0; padding: 1.5rem; overflow-x: auto;
+    background: rgba(15, 12, 34, .7); border: 1px solid var(--line); border-radius: 14px;
+    font: 400 .85rem/1.6 ui-monospace, "JetBrains Mono", monospace; color: var(--haze);
+  }
+  .dev pre b { color: var(--rem); font-weight: 400; }
+
+  footer { position: relative; z-index: 1; padding: 4rem 0 3rem; border-top: 1px solid var(--line); font-size: var(--step--1); color: var(--haze); }
+  footer .wrap { display: grid; grid-template-columns: 1fr auto; gap: 2rem; align-items: start; }
+  footer p + p { margin-top: .6rem; }
+  footer nav { display: flex; gap: 1.25rem; }
+
+  /* ---------- responsive ---------- */
+  @media (max-width: 880px) {
+    .hero-grid, .split, .install-grid, footer .wrap { grid-template-columns: 1fr; }
+    .hero .phone { margin: 0 auto; max-width: 260px; }
+    .steps { grid-template-columns: 1fr; gap: 4rem; }
+    .steps .phone { max-width: 240px; }
+    .steps li:nth-child(2) .phone { transform: none; }
+    .features { grid-template-columns: 1fr; }
+    section { padding: 5rem 0; }
+    .top nav a:not(.keep) { display: none; }
+    .top nav { gap: .9rem; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .sky i, .bed .chest, .bed .ripple { animation: none; }
+    *, *::before, *::after { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<div class="sky" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#">
+      <img src="assets/icon/icon-512.png" alt="" width="40" height="40">
+      SleepMaster
+    </a>
+    <nav aria-label="Main">
+      <a href="#how" data-i18n="nav.how">How it works</a>
+      <a href="#features" data-i18n="nav.features">Features</a>
+      <a href="#install" data-i18n="nav.install">Install</a>
+      <a class="keep" href="https://github.com/netphantom/Sleep-Master">GitHub</a>
+      <label class="lang keep"><span class="sr" data-i18n="nav.lang">Language</span>
+        <select id="lang">
+          <option value="en">English</option>
+          <option value="it">Italiano</option>
+          <option value="de">Deutsch</option>
+          <option value="fr">Français</option>
+          <option value="es">Español</option>
+        </select>
+      </label>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="wrap">
+      <div class="hero-grid">
+        <div>
+          <h1 data-i18n="hero.title">Go to bed. <span>Wake up to your night.</span></h1>
+          <p class="lede" data-i18n="hero.lede">SleepMaster reads the contactless sensor under your mattress and shows when you fell asleep, how deeply you slept, and what your heart and breathing did all night. It runs entirely on your Android phone: no account, no cloud, no subscription.</p>
+          <div class="actions">
+            <a class="btn btn-primary" href="https://github.com/netphantom/Sleep-Master/releases/latest">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+              <span data-i18n="cta.download">Download the APK</span>
+            </a>
+            <a class="btn btn-ghost" href="https://github.com/netphantom/Sleep-Master">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.27 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+              <span data-i18n="cta.source">Source code</span>
+            </a>
+          </div>
+          <p class="fine" data-i18n="hero.fine">Free and open source under GPL-3.0. Android 9 or later.</p>
+        </div>
+        <div class="phone">
+          <img src="screenshots/night-detail.png" data-i18n-alt="hero.alt" alt="SleepMaster showing a night: awake and asleep band, sleep stages, score 89 and heart rate" width="400" height="833">
+        </div>
+      </div>
+
+      <!-- the one orchestrated moment: a night drawn from bedtime to morning -->
+      <div class="night" role="img" data-i18n-aria="night.aria" aria-label="An example night from 23:30 to 07:20: five sleep cycles of light, deep and REM sleep with short awakenings, score 89.">
+        <div class="night-head" aria-hidden="true">
+          <div class="clock"><span id="clock">23:30</span><small data-i18n="night.example">an example night</small></div>
+          <div class="score">
+            <svg viewBox="0 0 64 64"><circle class="track" cx="32" cy="32" r="26" fill="none" stroke-width="5"/><circle class="fill" id="ring" cx="32" cy="32" r="26" fill="none" stroke-width="5"/></svg>
+            <div><b class="num" id="score">0</b><span data-i18n="night.score">sleep score</span></div>
+          </div>
+        </div>
+        <svg class="hypno" id="hypno" viewBox="0 0 1000 150" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="hours" id="hours" aria-hidden="true"></div>
+        <div class="legend" aria-hidden="true">
+          <span><i style="background:var(--awake)"></i><span data-i18n="stage.awake">Awake</span></span>
+          <span><i style="background:var(--rem)"></i><span data-i18n="stage.rem">REM</span></span>
+          <span><i style="background:var(--lavender)"></i><span data-i18n="stage.light">Light</span></span>
+          <span><i style="background:var(--indigo)"></i><span data-i18n="stage.deep">Deep</span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section id="sensor">
+    <div class="wrap split">
+      <div>
+        <h2 data-i18n="sensor.title">Nothing to wear. Nothing to press.</h2>
+        <p class="lede" data-i18n="sensor.lede">A thin sensor lies under your mattress. Each breath and each heartbeat moves it very slightly, and SleepMaster turns those movements into heart rate, breathing rate and restlessness, thirty seconds at a time.</p>
+        <p data-i18n="sensor.p">When you lie down and start breathing like a sleeper, the night opens by itself. When you get up in the morning, it closes. Naps count too.</p>
+      </div>
+      <div class="bed" aria-hidden="true">
+        <svg viewBox="0 0 480 300">
+          <rect class="mattress" x="20" y="200" width="440" height="56" rx="16"/>
+          <rect class="pillow" x="34" y="184" width="84" height="18" rx="9"/>
+          <circle class="sleeper" cx="80" cy="172" r="17"/>
+          <path class="sleeper chest" d="M104 200 C 120 172, 200 166, 260 176 C 330 186, 390 180, 430 188 C 446 191, 446 200, 430 200 Z"/>
+          <circle class="ripple" cx="240" cy="243" r="20"/>
+          <circle class="ripple r2" cx="240" cy="243" r="20"/>
+          <rect class="pad" x="150" y="238" width="180" height="10" rx="5"/>
+          <text class="tag" x="240" y="282" text-anchor="middle" data-i18n="sensor.pad">sensor under the mattress</text>
+          <text class="tag" x="24" y="34" data-i18n="sensor.breathing">breathing</text>
+          <text class="val" x="24" y="62" id="br">14 /min</text>
+          <path class="wave breath" id="wBreath"/>
+          <text class="tag" x="260" y="34" data-i18n="sensor.heart">heart</text>
+          <text class="val" x="260" y="62" id="hr">62 bpm</text>
+          <path class="wave beat" id="wBeat"/>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <h2 data-i18n="how.title">A night, from evening to morning</h2>
+      <ol class="steps">
+        <li>
+          <div class="phone"><img src="screenshots/night.png" data-i18n-alt="how.s1.alt" alt="Night tab: in bed by 00:22, evening notes, last 7 nights" loading="lazy" width="400" height="833"></div>
+          <span class="when" data-i18n="how.s1.when">Before bed</span>
+          <h3 data-i18n="how.s1.title">See when to go to bed</h3>
+          <p data-i18n="how.s1.text">The Night tab suggests a bedtime from your usual wake-up time and from how long you take to fall asleep. Tick what you had that evening: caffeine, alcohol, exercise, screens, stress.</p>
+        </li>
+        <li>
+          <div class="phone"><img src="screenshots/night-detail-vitals.png" data-i18n-alt="how.s2.alt" alt="Heart rate and breathing through the night" loading="lazy" width="400" height="833"></div>
+          <span class="when" data-i18n="how.s2.when">While you sleep</span>
+          <h3 data-i18n="how.s2.title">Sleep</h3>
+          <p data-i18n="how.s2.text">The phone stays by the bed, plugged in, and keeps the Bluetooth link open all night. If the connection drops, it comes back by itself.</p>
+        </li>
+        <li>
+          <div class="phone"><img src="screenshots/history-compare.png" data-i18n-alt="how.s3.alt" alt="History: this week compared with last week" loading="lazy" width="400" height="833"></div>
+          <span class="when" data-i18n="how.s3.when">In the morning</span>
+          <h3 data-i18n="how.s3.title">Read your night</h3>
+          <p data-i18n="how.s3.text">Open the night for the score and what made it, the sleep stages, heart rate and breathing. History compares weeks and months.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <h2 data-i18n="feat.title">What the app tells you</h2>
+      <div class="features">
+        <div>
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 9 9"/></svg><span data-i18n="feat.f1.title">A sleep score</span></h3>
+          <p data-i18n="feat.f1.text">One number for the night, broken down into duration, efficiency, time to fall asleep, time awake and awakenings, so you can see which part went wrong.</p>
+        </div>
+        <div>
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4v5h4v5h4V9h3v4h3"/></svg><span data-i18n="feat.f2.title">Sleep stages</span></h3>
+          <p data-i18n="feat.f2.text">Light, deep and REM sleep, estimated from heart, breathing and movement by a small model that runs on the phone. It is an estimate, and the app says so.</p>
+        </div>
+        <div>
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-5 3 10 2-5h7"/></svg><span data-i18n="feat.f3.title">Heart and breathing</span></h3>
+          <p data-i18n="feat.f3.text">Heart rate, breathing rate and heart rate variability through the night, with the average for each.</p>
+        </div>
+        <div>
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span data-i18n="feat.f4.title">History</span></h3>
+          <p data-i18n="feat.f4.text">A calendar with a score ring on every night, and this week or month compared with the one before.</p>
+        </div>
+        <div>
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M9 12h6M9 16h4"/></svg><span data-i18n="feat.f5.title">Evening notes</span></h3>
+          <p data-i18n="feat.f5.text">Mark caffeine, alcohol, exercise, screen time or stress, and see how the nights after them compare.</p>
+        </div>
+        <div>
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg><span data-i18n="feat.f6.title">Ideal sleep</span></h3>
+          <p data-i18n="feat.f6.text">When to go to bed or set the alarm, in 90-minute cycles, adjusted to how long you usually take to fall asleep.</p>
+        </div>
+      </div>
+      <p class="langs" data-i18n="feat.langs">In English, Italian, German, French and Spanish.</p>
+    </div>
+  </section>
+
+  <div class="gallery-wrap" data-i18n-aria="gal.aria" aria-label="Screenshots">
+    <div class="wrap"><h2 data-i18n="gal.title">Every screen</h2></div>
+    <div class="gallery" tabindex="0">
+      <figure><div class="phone"><img src="screenshots/night.png" alt="" loading="lazy" width="400" height="833"></div><figcaption><b data-i18n="gal.g1.title">Night</b><span data-i18n="gal.g1.text">Bedtime, notes, last 7 nights</span></figcaption></figure>
+      <figure><div class="phone"><img src="screenshots/night-detail.png" alt="" loading="lazy" width="400" height="833"></div><figcaption><b data-i18n="gal.g2.title">One night</b><span data-i18n="gal.g2.text">Score, stages and the details</span></figcaption></figure>
+      <figure><div class="phone"><img src="screenshots/night-detail-vitals.png" alt="" loading="lazy" width="400" height="833"></div><figcaption><b data-i18n="gal.g3.title">Vitals</b><span data-i18n="gal.g3.text">Heart rate and breathing</span></figcaption></figure>
+      <figure><div class="phone"><img src="screenshots/history-calendar.png" alt="" loading="lazy" width="400" height="833"></div><figcaption><b data-i18n="gal.g4.title">Calendar</b><span data-i18n="gal.g4.text">A ring for every night</span></figcaption></figure>
+      <figure><div class="phone"><img src="screenshots/history-compare.png" alt="" loading="lazy" width="400" height="833"></div><figcaption><b data-i18n="gal.g5.title">Compare</b><span data-i18n="gal.g5.text">This week against last week</span></figcaption></figure>
+      <figure><div class="phone"><img src="screenshots/ideal-sleep.png" alt="" loading="lazy" width="400" height="833"></div><figcaption><b data-i18n="gal.g6.title">Ideal sleep</b><span data-i18n="gal.g6.text">Bedtimes in 90-minute cycles</span></figcaption></figure>
+      <figure><div class="phone"><img src="screenshots/settings.png" alt="" loading="lazy" width="400" height="833"></div><figcaption><b data-i18n="gal.g7.title">Settings</b><span data-i18n="gal.g7.text">Sensor, language, storage</span></figcaption></figure>
+    </div>
+  </div>
+
+  <section class="privacy" id="privacy">
+    <div class="wrap">
+      <blockquote data-i18n="priv.quote">Your nights stay in your bedroom. SleepMaster has no servers to send them to.</blockquote>
+      <ul>
+        <li data-i18n="priv.p1">No account</li>
+        <li data-i18n="priv.p2">No cloud</li>
+        <li data-i18n="priv.p3">No analytics</li>
+        <li data-i18n="priv.p4">No ads</li>
+        <li data-i18n="priv.p5">No subscription</li>
+        <li data-i18n="priv.p6">Database on the phone or SD card</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2 data-i18n="inst.title">Install it in two minutes</h2>
+      <div class="install-grid">
+        <div>
+          <h3 data-i18n="inst.need">What you need</h3>
+          <ul>
+            <li data-i18n="inst.n1">A <strong>Beurer SleepExpert</strong> (EarlySense-based) under-mattress sensor.</li>
+            <li data-i18n="inst.n2">An <strong>Android 9 or later</strong> phone with Bluetooth Low Energy.</li>
+            <li data-i18n="inst.n3">A charger by the bed: the app keeps the connection open all night.</li>
+          </ul>
+        </div>
+        <div>
+          <h3 data-i18n="inst.steps">Steps</h3>
+          <ol>
+            <li data-i18n="inst.s1">On your phone, open the <a href="https://github.com/netphantom/Sleep-Master/releases/latest">latest release</a> and download <strong>SleepMaster-x.y.z.apk</strong>.</li>
+            <li data-i18n="inst.s2">Open the file and allow installing from your browser when Android asks.</li>
+            <li data-i18n="inst.s3">Open SleepMaster and choose your <strong>language</strong>, your <strong>sensor</strong> and <strong>where to keep your data</strong>.</li>
+          </ol>
+        </div>
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" href="https://github.com/netphantom/Sleep-Master/releases/latest">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+          <span data-i18n="cta.download">Download the APK</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="dev" id="developers">
+    <div class="wrap split">
+      <div>
+        <h2 data-i18n="dev.title">Open from the sensor to the screen</h2>
+        <p class="lede" data-i18n="dev.lede">One C++ library processes the signal, both on the phone and in the training pipeline, so the stage model learns on exactly the features the phone computes.</p>
+        <p data-i18n="dev.p">New sensors, better signal processing, a better model, translations: contributions are welcome. The <a href="https://github.com/netphantom/Sleep-Master#for-developers">developer guide</a> explains where each kind of change goes.</p>
+      </div>
+      <pre aria-label="Architecture">sensor ─BLE─▶ app <b>(Kotlin)</b> ─JNI─▶ core <b>(C++17)</b>
+               │                   ├─ filters
+               │                   ├─ beats, breaths
+               │                   ├─ heart, breathing
+               │                   └─ HRV, movement
+               ├─ night detection, 30 s epochs
+               ├─ sleep-stage model <b>(LiteRT)</b>
+               └─ Jetpack Compose UI</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <p data-i18n="foot.aff">SleepMaster is not affiliated with, endorsed by, or supported by Beurer or EarlySense. Product names are used only to say which hardware the app works with.</p>
+      <p data-i18n="foot.med">SleepMaster is not a medical device and must not be used for diagnosis or treatment.</p>
+    </div>
+    <nav aria-label="Footer">
+      <a href="https://github.com/netphantom/Sleep-Master">GitHub</a>
+      <a href="https://github.com/netphantom/Sleep-Master/blob/main/LICENSE">GPL-3.0</a>
+      <a href="https://github.com/netphantom/Sleep-Master/releases" data-i18n="foot.rel">Releases</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="i18n.js"></script>
+<script>
+(() => {
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (name, attrs) => { const e = document.createElementNS(NS, name); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+  /* stars */
+  const sky = document.querySelector(".sky");
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 70; i++) {
+    const s = document.createElement("i");
+    s.style.left = (rnd() * 100) + "%";
+    s.style.top = (rnd() * 100) + "%";
+    s.style.setProperty("--d", (4 + rnd() * 6).toFixed(1) + "s");
+    s.style.setProperty("--delay", (-rnd() * 8).toFixed(1) + "s");
+    if (rnd() > .85) { s.style.width = s.style.height = "3px"; }
+    sky.appendChild(s);
+  }
+
+  /* hypnogram: one example night, 5-minute steps from 23:30 to 07:20 (94 steps) */
+  const night =
+    "WWWWWLLLDDDDDDLLLR" + "LLDDDDLLLLRRLWLLRR" + "LLLDDLLLLRRRLLWLLR" +
+    "LLLLLLRRRRLLWLLLRR" + "LLLLRRRRRLLLLWRRRRLWWW";
+  const level = { W: 0, R: 1, L: 2, D: 3 };
+  const color = { W: "var(--awake)", R: "var(--rem)", L: "var(--lavender)", D: "var(--indigo)" };
+  const svg = document.getElementById("hypno");
+  const W = 1000, rowH = 34, top = 8, n = night.length, step = W / n;
+
+  const grid = el("g", { class: "grid" });
+  [0, 1, 2, 3].forEach(r => grid.appendChild(el("line", { x1: 0, x2: W, y1: top + r * rowH + rowH / 2, y2: top + r * rowH + rowH / 2 })));
+  svg.appendChild(grid);
+
+  const clip = el("clipPath", { id: "reveal" });
+  const clipRect = el("rect", { x: 0, y: 0, width: reduce ? W : 0, height: 150 });
+  clip.appendChild(clipRect);
+  svg.appendChild(clip);
+
+  const bars = el("g", { "clip-path": "url(#reveal)" });
+  for (let i = 0; i < n;) {
+    let j = i; while (j < n && night[j] === night[i]) j++;
+    const c = night[i];
+    bars.appendChild(el("rect", {
+      x: i * step + 1, y: top + level[c] * rowH + 7, width: (j - i) * step - 2, height: rowH - 14,
+      rx: 4, fill: color[c]
+    }));
+    i = j;
+  }
+  svg.appendChild(bars);
+
+  const hours = ["00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00"];
+  const hoursRow = document.getElementById("hours");
+  hours.forEach((h, k) => {
+    const minutes = 30 + k * 60; // from 23:30
+    const t = document.createElement("span");
+    t.style.left = (minutes / 470 * 100) + "%";
+    t.textContent = h; hoursRow.appendChild(t);
+  });
+  const cursor = el("line", { class: "cursor", x1: 0, x2: 0, y1: 0, y2: 148, opacity: reduce ? 0 : 1 });
+  svg.appendChild(cursor);
+
+  const clock = document.getElementById("clock");
+  const scoreEl = document.getElementById("score");
+  const ring = document.getElementById("ring");
+  const fmt = m => { const t = (23 * 60 + 30 + m) % 1440; return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); };
+  const finish = () => {
+    clock.textContent = "07:20";
+    ring.style.strokeDashoffset = 163.4 * (1 - .89);
+    if (reduce) { scoreEl.textContent = "89"; return; }
+    const t0 = performance.now();
+    const count = now => { const p = Math.min(1, (now - t0) / 1200); scoreEl.textContent = Math.round(89 * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(count); };
+    requestAnimationFrame(count);
+  };
+
+  if (reduce) { finish(); }
+  else {
+    const dur = 5200;
+    let start = null;
+    const ease = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    const frame = now => {
+      if (start === null) start = now;
+      const p = Math.min(1, (now - start) / dur), e = ease(p), x = e * W;
+      clipRect.setAttribute("width", x);
+      cursor.setAttribute("x1", x); cursor.setAttribute("x2", x);
+      clock.textContent = fmt(Math.round(e * 470 / 5) * 5);
+      if (p < 1) requestAnimationFrame(frame);
+      else { cursor.style.transition = "opacity .6s"; cursor.setAttribute("opacity", 0); finish(); }
+    };
+    const io = new IntersectionObserver(es => {
+      if (es[0].isIntersecting) { io.disconnect(); setTimeout(() => requestAnimationFrame(frame), 300); }
+    }, { threshold: .6 });
+    io.observe(svg);
+  }
+
+  /* sensor: breathing and heartbeat traces, drawn continuously */
+  const wB = document.getElementById("wBreath"), wH = document.getElementById("wBeat");
+  const brEl = document.getElementById("br"), hrEl = document.getElementById("hr");
+  const breathPath = ph => {
+    let d = ""; for (let x = 0; x <= 200; x += 4) {
+      const y = 125 - 32 * Math.sin((x / 200) * Math.PI * 2 * 1.3 + ph) * (0.85 + 0.15 * Math.sin(x / 37 + ph / 3));
+      d += (x ? "L" : "M") + (24 + x) + " " + y.toFixed(1);
+    } return d;
+  };
+  const beatPath = ph => {
+    let d = ""; for (let x = 0; x <= 200; x += 2) {
+      const u = (((x / 200) * 4 + ph / Math.PI) % 1 + 1) % 1;
+      const spike = Math.exp(-Math.pow((u - .3) / .025, 2)) * 48 - Math.exp(-Math.pow((u - .36) / .03, 2)) * 14 + Math.exp(-Math.pow((u - .62) / .07, 2)) * 8;
+      d += (x ? "L" : "M") + (260 + x) + " " + (130 - spike).toFixed(1);
+    } return d;
+  };
+  wB.setAttribute("d", breathPath(0)); wH.setAttribute("d", beatPath(0));
+  if (!reduce) {
+    let visible = false;
+    new IntersectionObserver(es => { visible = es[0].isIntersecting; }).observe(document.querySelector(".bed"));
+    let ph = 0, last = performance.now(), tick = 0;
+    const loop = now => {
+      const dt = (now - last) / 1000; last = now;
+      if (visible) {
+        ph += dt * 1.1;
+        wB.setAttribute("d", breathPath(-ph * 0.7)); wH.setAttribute("d", beatPath(-ph * 2.2));
+        if ((tick += dt) > 3) { tick = 0; hrEl.textContent = (60 + Math.round(rnd() * 5)) + " bpm"; brEl.textContent = (13 + Math.round(rnd() * 2)) + " /min"; }
+      }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+})();
+</script>
+</body>
+</html>
